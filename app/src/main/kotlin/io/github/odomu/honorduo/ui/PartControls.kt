@@ -900,6 +900,17 @@ internal fun PartSettingsSheet(
                             onValueChange = { value -> update { it.setLowThreshold(value) } },
                             onReset = { update { it.setLowThreshold(Prefs.DEF_LOW_THRESHOLD) } },
                         )
+                        IntSlider(
+                            // 危险阈值不超过低电量阈值，滑杆上限跟着低电量阈值走。
+                            value = settings.criticalThreshold.coerceAtMost(settings.lowThreshold),
+                            min = Prefs.MIN_CRITICAL_THRESHOLD,
+                            max = settings.lowThreshold,
+                            title = stringResource(R.string.critical_threshold_title),
+                            summary = stringResource(R.string.critical_threshold_summary),
+                            enabled = true,
+                            onValueChange = { value -> update { it.setCriticalThreshold(value) } },
+                            onReset = { update { it.setCriticalThreshold(Prefs.DEF_CRITICAL_THRESHOLD) } },
+                        )
                     }
                 }
                 if (part == TrioSettingsPart.Readouts && settings.perfTemp) {

@@ -308,6 +308,8 @@ class TrioSettings {
     @JvmField
     var lowThreshold = Prefs.DEF_LOW_THRESHOLD
     @JvmField
+    var criticalThreshold = Prefs.DEF_CRITICAL_THRESHOLD
+    @JvmField
     var roleColorsTemp = Prefs.DEF_ROLE_COLORS_TEMP
     @JvmField
     var tempThreshold = Prefs.DEF_TEMP_THRESHOLD
@@ -608,6 +610,7 @@ class TrioSettings {
             lowOnDark = Prefs.DEF_COLOR_LOW_ON_DARK
             lowOnLight = Prefs.DEF_COLOR_LOW_ON_LIGHT
             lowThreshold = Prefs.DEF_LOW_THRESHOLD
+            criticalThreshold = Prefs.DEF_CRITICAL_THRESHOLD
             roleColorsTemp = Prefs.DEF_ROLE_COLORS_TEMP
             tempThreshold = Prefs.DEF_TEMP_THRESHOLD
             highTempOnDark = Prefs.DEF_COLOR_HIGH_TEMP_ON_DARK
@@ -908,6 +911,12 @@ class TrioSettings {
                 p.getInt(Prefs.KEY_LOW_THRESHOLD, Prefs.DEF_LOW_THRESHOLD),
                 Prefs.MIN_LOW_THRESHOLD,
                 Prefs.MAX_LOW_THRESHOLD,
+            )
+            // 危险阈值不超过低电量阈值：否则低电量颜色永远轮不到。
+            s.criticalThreshold = Prefs.clamp(
+                p.getInt(Prefs.KEY_CRITICAL_THRESHOLD, Prefs.DEF_CRITICAL_THRESHOLD),
+                Prefs.MIN_CRITICAL_THRESHOLD,
+                minOf(Prefs.MAX_CRITICAL_THRESHOLD, s.lowThreshold),
             )
 
             s.ringStroke = Prefs.clamp(
@@ -1275,6 +1284,11 @@ class TrioSettings {
                 bundle.getInt(Prefs.KEY_LOW_THRESHOLD, Prefs.DEF_LOW_THRESHOLD),
                 Prefs.MIN_LOW_THRESHOLD,
                 Prefs.MAX_LOW_THRESHOLD,
+            )
+            s.criticalThreshold = Prefs.clamp(
+                bundle.getInt(Prefs.KEY_CRITICAL_THRESHOLD, Prefs.DEF_CRITICAL_THRESHOLD),
+                Prefs.MIN_CRITICAL_THRESHOLD,
+                minOf(Prefs.MAX_CRITICAL_THRESHOLD, s.lowThreshold),
             )
 
             s.ringStroke = Prefs.clamp(
@@ -1687,6 +1701,7 @@ class TrioSettings {
         s.lowOnDark = lowOnDark
         s.lowOnLight = lowOnLight
         s.lowThreshold = lowThreshold
+        s.criticalThreshold = criticalThreshold
         s.roleColorsTemp = roleColorsTemp
         s.tempThreshold = tempThreshold
         s.highTempOnDark = highTempOnDark
@@ -1853,6 +1868,7 @@ class TrioSettings {
             Prefs.KEY_COLOR_LOW_ON_DARK -> lowOnDark = src.lowOnDark
             Prefs.KEY_COLOR_LOW_ON_LIGHT -> lowOnLight = src.lowOnLight
             Prefs.KEY_LOW_THRESHOLD -> lowThreshold = src.lowThreshold
+            Prefs.KEY_CRITICAL_THRESHOLD -> criticalThreshold = src.criticalThreshold
             Prefs.KEY_ROLE_COLORS_TEMP -> roleColorsTemp = src.roleColorsTemp
             Prefs.KEY_TEMP_THRESHOLD -> tempThreshold = src.tempThreshold
             Prefs.KEY_COLOR_HIGH_TEMP_ON_DARK -> highTempOnDark = src.highTempOnDark
@@ -2018,6 +2034,7 @@ class TrioSettings {
         putInt(Prefs.KEY_COLOR_LOW_ON_DARK, lowOnDark)
         putInt(Prefs.KEY_COLOR_LOW_ON_LIGHT, lowOnLight)
         putInt(Prefs.KEY_LOW_THRESHOLD, lowThreshold)
+        putInt(Prefs.KEY_CRITICAL_THRESHOLD, criticalThreshold)
         putBoolean(Prefs.KEY_ROLE_COLORS_TEMP, roleColorsTemp)
         putInt(Prefs.KEY_TEMP_THRESHOLD, tempThreshold)
         putInt(Prefs.KEY_COLOR_HIGH_TEMP_ON_DARK, highTempOnDark)
@@ -2174,6 +2191,7 @@ class TrioSettings {
             lowOnDark == other.lowOnDark &&
             lowOnLight == other.lowOnLight &&
             lowThreshold == other.lowThreshold &&
+            criticalThreshold == other.criticalThreshold &&
             roleColorsTemp == other.roleColorsTemp &&
             tempThreshold == other.tempThreshold &&
             highTempOnDark == other.highTempOnDark &&

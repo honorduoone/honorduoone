@@ -279,6 +279,8 @@
 
     <string name="low_threshold_title">Low battery threshold</string>
     <string name="low_threshold_summary" formatted="false">The default is 20% and the slider covers 5–50%.</string>
+    <string name="critical_threshold_title">Critical battery threshold</string>
+    <string name="critical_threshold_summary" formatted="false">The default is 20% and it never exceeds the low battery threshold; below it the critical colour is used.</string>
 
     <string name="stroke_title">Ring stroke</string>
     <string name="stroke_summary">The default is 14dp and the slider covers 4–16dp.</string>
@@ -403,6 +405,11 @@
     <string name="about_github_title">GitHub repository</string>
     <string name="about_update_title">Updates</string>
     <string name="about_update_summary">Updates are infrequent - only handled on weekends. You can also take the source and let an AI change it yourself. Releases live on GitHub.</string>
+    <string name="about_qq_title">QQ group</string>
+    <string name="about_qq_summary">Group 1138290117 - tap to copy</string>
+    <string name="about_qq_copied">Group number copied. Search it in QQ to join.</string>
+    <string name="backup_preset_title">Import the author\'s preset</string>
+    <string name="backup_preset_summary">Bundled with the app - one tap applies it and overwrites all current settings.</string>
     <string name="about_trae_title">TRAE invite link</string>
     <string name="about_trae_summary">I use TRAE, an AI coding tool that handles all kinds of tasks. Sign up through my share link and log in on desktop to get 3,000 credits as a new user. Only the share link counts.</string>
     <string name="about_reward_title">Tips</string>

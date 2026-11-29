@@ -337,9 +337,6 @@ object TrioGeometry {
         dot.close()
         return arrayOf(dot, middle, outer, inner)
     }
-    /** Below this battery level the ring turns the "critical" colour. */
-    const val CRITICAL_LEVEL = 20
-
     /** Columns in one reading: one capsule bar, and one dot beneath it. */
     const val STACK_COLUMNS = 4
 

@@ -734,6 +734,9 @@ object Prefs {
     const val DEF_COLOR_HIGH_TEMP_ON_LIGHT = 0xFFFF3B30.toInt()
     const val KEY_LOW_THRESHOLD = "low_threshold"
 
+    /** 低于该电量显示危险颜色；不得高于 [KEY_LOW_THRESHOLD]。 */
+    const val KEY_CRITICAL_THRESHOLD = "critical_threshold"
+
     const val KEY_RING_STROKE = "ring_stroke"
     const val KEY_ARC_STROKE = "arc_stroke"
     const val KEY_VALUE_SIZE = "value_size"
@@ -1376,6 +1379,7 @@ object Prefs {
     const val DEF_COLOR_LOW_ON_DARK = 0xFFF2B900.toInt()
     const val DEF_COLOR_LOW_ON_LIGHT = 0xFFC99700.toInt()
     const val DEF_LOW_THRESHOLD = 20
+    const val DEF_CRITICAL_THRESHOLD = 20
 
     const val DEF_RING_STROKE = 14
     const val DEF_ARC_STROKE = 7
@@ -1661,6 +1665,8 @@ object Prefs {
     const val MAX_PERF_LINE_GAP = 12
     const val MIN_LOW_THRESHOLD = 5
     const val MAX_LOW_THRESHOLD = 50
+    const val MIN_CRITICAL_THRESHOLD = 1
+    const val MAX_CRITICAL_THRESHOLD = 50
 
     const val MIN_MOBILE_TYPE_MODE = MOBILE_TYPE_OFF
     const val MAX_MOBILE_TYPE_MODE = MOBILE_TYPE_OUT_RING

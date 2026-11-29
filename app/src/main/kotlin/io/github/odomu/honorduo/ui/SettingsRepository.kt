@@ -441,7 +441,28 @@ class SettingsRepository(context: Context) {
 
     }
 
-    fun setLowThreshold(value: Int) = writeInt(Prefs.KEY_LOW_THRESHOLD, value)
+    fun setLowThreshold(value: Int) {
+        val low = Prefs.clamp(value, Prefs.MIN_LOW_THRESHOLD, Prefs.MAX_LOW_THRESHOLD)
+        // 危险阈值不得高于低电量阈值，否则低电量颜色永远不会出现。
+        val critical = minOf(
+            preferences().getInt(Prefs.KEY_CRITICAL_THRESHOLD, Prefs.DEF_CRITICAL_THRESHOLD),
+            low,
+        )
+        preferences().edit(commit = true) {
+            putInt(Prefs.KEY_LOW_THRESHOLD, low)
+            putInt(Prefs.KEY_CRITICAL_THRESHOLD, critical)
+        }
+        push {
+            it.putInt(Prefs.KEY_LOW_THRESHOLD, low)
+            it.putInt(Prefs.KEY_CRITICAL_THRESHOLD, critical)
+        }
+    }
+
+    fun setCriticalThreshold(value: Int) = writeInt(
+        Prefs.KEY_CRITICAL_THRESHOLD,
+        Prefs.clamp(value, Prefs.MIN_CRITICAL_THRESHOLD, Prefs.MAX_CRITICAL_THRESHOLD)
+    )
+
     fun setTempThreshold(value: Int) = writeInt(
         Prefs.KEY_TEMP_THRESHOLD,
         Prefs.clamp(value, Prefs.MIN_TEMP_THRESHOLD, Prefs.MAX_TEMP_THRESHOLD)
@@ -648,6 +669,7 @@ class SettingsRepository(context: Context) {
             prefs.putInt(Prefs.KEY_COLOR_LOW_ON_DARK, snapshot.lowOnDark)
             prefs.putInt(Prefs.KEY_COLOR_LOW_ON_LIGHT, snapshot.lowOnLight)
             prefs.putInt(Prefs.KEY_LOW_THRESHOLD, snapshot.lowThreshold)
+            prefs.putInt(Prefs.KEY_CRITICAL_THRESHOLD, snapshot.criticalThreshold)
 
             prefs.putInt(Prefs.KEY_RING_STROKE, snapshot.ringStroke)
             prefs.putInt(Prefs.KEY_ARC_STROKE, snapshot.arcStroke)
@@ -811,6 +833,17 @@ class SettingsRepository(context: Context) {
         // 推送全部到框架，使 SystemUI 立即生效。
         syncAllToFramework()
         return count
+    }
+
+    /**
+     * 导入随包内置的一份配置（assets/presets 下）。
+     *
+     * 走的就是 [importFromJson] 的同一条路径：缺键不补、多键照写，因此内置文件
+     * 不必与当前版本的键集合严格对齐，旧配置也不会把新键写坏。
+     */
+    fun importBundledPreset(path: String = "presets/author.json"): Int {
+        val json = appContext.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        return importFromJson(json)
     }
 
     /**

@@ -348,6 +348,7 @@ class TrioAppearance(c: TrioSettings) {
     @JvmField val highTempOnDark: Int = c.highTempOnDark
     @JvmField val highTempOnLight: Int = c.highTempOnLight
     @JvmField val lowThreshold: Int = c.lowThreshold
+    @JvmField val criticalThreshold: Int = c.criticalThreshold
 
     @JvmField val ringStroke: Int = c.ringStroke
     @JvmField val arcStroke: Int = c.arcStroke

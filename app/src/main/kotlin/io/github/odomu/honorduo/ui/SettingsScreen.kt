@@ -18,9 +18,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -173,6 +175,7 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
@@ -643,6 +646,14 @@ fun SettingsScreen(repository: SettingsRepository) {
                                         pendingControl = control
                                         activeSettingPart = control.owner
                                     },
+                                    onOpenAbout = {
+                                        keyboard?.hide()
+                                        selectTab(SettingsTab.About)
+                                    },
+                                    onOpenLayout = {
+                                        keyboard?.hide()
+                                        selectTab(SettingsTab.Layout)
+                                    },
                                 )
 
                                 SettingsTab.About -> if (diagnosticsOpen) {
@@ -665,6 +676,19 @@ fun SettingsScreen(repository: SettingsRepository) {
                                             exportLauncher.launch("honorduo_backup_${System.currentTimeMillis()}.json")
                                         },
                                         onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                                        onImportPreset = {
+                                            scope.launch {
+                                                runCatching {
+                                                    val count = repository.importBundledPreset()
+                                                    settings = repository.read()
+                                                    showMessage(
+                                                        backupContext.getString(R.string.backup_imported, count),
+                                                    )
+                                                }.onFailure {
+                                                    showMessage(backupContext.getString(R.string.backup_import_failed))
+                                                }
+                                            }
+                                        },
                                         onOpenDiagnostics = { diagnosticsOpen = true },
                                         onUndo = showUndo,
                                     ) { block -> update(block) }
@@ -1548,10 +1572,18 @@ private fun SectionList(
  * 而 `stringResource` 只能在 Composable 里调用。
  */
 private class SettingSearchEntry(
-    val control: ContentControl,
     val title: String,
     val summary: String?,
     val partLabel: String,
+    val onOpen: () -> Unit,
+)
+
+/** 一项不在 [ContentControl] 也不在滑杆表里的设置，供搜索单独收录。 */
+private class SearchExtra(
+    val titleRes: Int,
+    val summaryRes: Int?,
+    val partLabel: String,
+    val onOpen: () -> Unit,
 )
 
 /** 设置页顶部的搜索框。占位符走 strings.xml，清空按钮复用现有的 x 图标。 */
@@ -1599,24 +1631,137 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
  *
  * 匹配标题和说明、忽略大小写；纯装饰项（[ContentControl.searchLabel] 返回 null）
  * 本来就不在分区里，所以不参与。
+ *
+ * 同时匹配英文资源：中文界面里搜 "battery"、英文界面里搜 "电量" 都能命中。
  */
 @Composable
-private fun SettingsSearchResults(query: String, onOpenControl: (ContentControl) -> Unit) {
+private fun SettingsSearchResults(
+    query: String,
+    appearance: TrioAppearance,
+    onOpenControl: (ContentControl) -> Unit,
+    onOpenPart: (TrioSettingsPart) -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenLayout: () -> Unit,
+) {
     val keyword = query.trim()
-    val entries = ArrayList<SettingSearchEntry>(ContentControl.entries.size)
+    val context = LocalContext.current
+    // 当前语言的文案用于显示，另一种语言的文案只参与匹配。
+    val english = remember(context) {
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(Locale.ENGLISH)
+        context.createConfigurationContext(config).resources
+    }
+    fun hits(title: String, summary: String?, titleRes: Int, summaryRes: Int?): Boolean {
+        if (title.contains(keyword, ignoreCase = true)) return true
+        if (summary?.contains(keyword, ignoreCase = true) == true) return true
+        if (english.getString(titleRes).contains(keyword, ignoreCase = true)) return true
+        return summaryRes != null && english.getString(summaryRes).contains(keyword, ignoreCase = true)
+    }
+
+    val entries = ArrayList<SettingSearchEntry>(ContentControl.entries.size + 3)
     for (control in ContentControl.entries) {
         val label = control.searchLabel() ?: continue
         val title = stringResource(label.titleRes)
         val summary = label.summaryRes?.let { stringResource(it) }
-        val hit = title.contains(keyword, ignoreCase = true) ||
-            summary?.contains(keyword, ignoreCase = true) == true
-        if (hit) {
+        if (hits(title, summary, label.titleRes, label.summaryRes)) {
             entries += SettingSearchEntry(
-                control = control,
                 title = title,
                 summary = summary,
                 partLabel = stringResource(control.owner.labelRes),
+                onOpen = { onOpenControl(control) },
             )
+        }
+    }
+    // 尺寸滑杆来自同一张表（geometrySliders），直接遍历，以后新增滑杆不必再补一次搜索。
+    for (spec in geometrySliders()) {
+        val titleRes = spec.titleRes(appearance)
+        val summaryRes = spec.summaryRes(appearance)
+        val title = stringResource(titleRes)
+        val summary = stringResource(summaryRes)
+        val partLabel = stringResource(spec.editorOwner.labelRes)
+        if (entries.any { it.title == title && it.partLabel == partLabel }) continue
+        if (hits(title, summary, titleRes, summaryRes)) {
+            entries += SettingSearchEntry(title, summary, partLabel) {
+                onOpenPart(spec.editorOwner)
+            }
+        }
+    }
+    // 既不在 ContentControl 也不在滑杆表里的项：颜色阈值/状态颜色、高温阈值、关于页的条目。
+    val batteryLabel = stringResource(TrioSettingsPart.Battery.labelRes)
+    val readoutsLabel = stringResource(TrioSettingsPart.Readouts.labelRes)
+    val boltLabel = stringResource(TrioSettingsPart.Bolt.labelRes)
+    val clockLabel = stringResource(TrioSettingsPart.Clock.labelRes)
+    val aboutLabel = stringResource(SettingsTab.About.labelRes)
+    val layoutLabel = stringResource(SettingsTab.Layout.labelRes)
+    val extra = listOf(
+        SearchExtra(R.string.low_threshold_title, R.string.low_threshold_summary, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.critical_threshold_title, R.string.critical_threshold_summary, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.color_role_title, null, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.temp_threshold_title, R.string.temp_threshold_summary, readoutsLabel) {
+            onOpenPart(TrioSettingsPart.Readouts)
+        },
+        SearchExtra(R.string.about_qq_title, R.string.about_qq_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.about_github_title, null, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.about_update_title, R.string.about_update_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.about_trae_title, R.string.about_trae_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.about_reward_title, R.string.about_reward_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.about_hide_icon, R.string.about_hide_icon_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.backup_export_title, R.string.backup_export_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.backup_import_title, R.string.backup_import_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.backup_preset_title, R.string.backup_preset_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.diag_entry_title, R.string.diag_entry_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.debug_title, R.string.debug_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.font_title, R.string.font_summary_system, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.conflict_title, R.string.conflict_summary, aboutLabel, onOpenAbout),
+        // 排布页顶部的整行开关没有弹层，点搜索结果直接切到排布页。
+        SearchExtra(R.string.master_module_title, R.string.master_module_summary, layoutLabel, onOpenLayout),
+        SearchExtra(
+            R.string.harmony_stacked_title,
+            if (appearance.harmonyStacked) {
+                R.string.harmony_stacked_summary_on
+            } else {
+                R.string.harmony_stacked_summary_off
+            },
+            layoutLabel,
+            onOpenLayout,
+        ),
+        SearchExtra(R.string.master_title, R.string.merge_icons_summary, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.trio_style_title, null, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.anti_burn_in_title, R.string.anti_burn_in_summary, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.aod_native_bar_title, R.string.aod_native_bar_summary, layoutLabel, onOpenLayout),
+        // 颜色行在颜色弹层里，点结果先到承载它的分区。
+        SearchExtra(R.string.color_low_title, null, batteryLabel) { onOpenPart(TrioSettingsPart.Battery) },
+        SearchExtra(R.string.color_critical_title, null, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.color_charging_title, null, boltLabel) { onOpenPart(TrioSettingsPart.Bolt) },
+        SearchExtra(R.string.color_high_temp_title, null, readoutsLabel) {
+            onOpenPart(TrioSettingsPart.Readouts)
+        },
+        SearchExtra(R.string.color_clock_weekday_title, null, clockLabel) {
+            onOpenPart(TrioSettingsPart.Clock)
+        },
+        SearchExtra(R.string.color_clock_date_title, null, clockLabel) {
+            onOpenPart(TrioSettingsPart.Clock)
+        },
+        SearchExtra(R.string.color_clock_lunar_title, null, clockLabel) {
+            onOpenPart(TrioSettingsPart.Clock)
+        },
+        SearchExtra(R.string.color_clock_weather_title, null, clockLabel) {
+            onOpenPart(TrioSettingsPart.Clock)
+        },
+    )
+    for (item in extra) {
+        val title = stringResource(item.titleRes)
+        val summary = item.summaryRes?.let { stringResource(it) }
+        if (hits(title, summary, item.titleRes, item.summaryRes)) {
+            entries += SettingSearchEntry(title, summary, item.partLabel, item.onOpen)
         }
     }
 
@@ -1631,7 +1776,7 @@ private fun SettingsSearchResults(query: String, onOpenControl: (ContentControl)
                 )
             } else {
                 entries.forEach { entry ->
-                    SettingSearchResultRow(entry) { onOpenControl(entry.control) }
+                    SettingSearchResultRow(entry) { entry.onOpen() }
                 }
             }
         }
@@ -1742,13 +1887,15 @@ private fun LazyListScope.settingsTab(
     onQueryChange: (String) -> Unit,
     onOpenPart: (TrioSettingsPart) -> Unit,
     onOpenControl: (ContentControl) -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenLayout: () -> Unit,
 ) {
     val a = TrioAppearance.of(settings)
 
     // 搜索框永远是第一项；输入为空时下面的卡片列表保持原样。
     item { SettingsSearchField(query, onQueryChange) }
     if (query.isNotBlank()) {
-        item { SettingsSearchResults(query, onOpenControl) }
+        item { SettingsSearchResults(query, a, onOpenControl, onOpenPart, onOpenAbout, onOpenLayout) }
         return
     }
 
@@ -1852,6 +1999,7 @@ private fun LazyListScope.aboutTab(
     onClearFont: (String) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onImportPreset: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onUndo: (String, () -> Unit) -> Unit,
     update: ((SettingsRepository) -> Unit) -> Unit,
@@ -1876,6 +2024,21 @@ private fun LazyListScope.aboutTab(
                 summary = stringResource(R.string.about_update_summary),
                 insideMargin = SettingsItemMargin,
                 onClick = { openLink(context, GITHUB_URL + "/releases") },
+            )
+            // QQ 群号贴在说明里，点一下复制：群号没法做成链接，复制是最省事的一步。
+            ArrowPreference(
+                title = stringResource(R.string.about_qq_title),
+                summary = stringResource(R.string.about_qq_summary),
+                insideMargin = SettingsItemMargin,
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("QQ group", QQ_GROUP))
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.about_qq_copied),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                },
             )
             ArrowPreference(
                 title = stringResource(R.string.about_trae_title),
@@ -1963,6 +2126,12 @@ private fun LazyListScope.aboutTab(
                 summary = stringResource(R.string.backup_import_summary),
                 insideMargin = SettingsItemMargin,
                 onClick = onImportBackup,
+            )
+            ArrowPreference(
+                title = stringResource(R.string.backup_preset_title),
+                summary = stringResource(R.string.backup_preset_summary),
+                insideMargin = SettingsItemMargin,
+                onClick = onImportPreset,
             )
         }
     }
@@ -2353,6 +2522,9 @@ private const val GITHUB_URL = "https://github.com/AsenDMW/HonorDuoOne"
 /** TRAE 分享链接：只通过分享拿积分，别处粘贴无效。 */
 private const val TRAE_INVITE_URL =
     "https://www.trae.cn/events/code-fission/N89SVNJ5N6M3?utm_source=copy_link&utm_medium=code_fission"
+
+/** 关于页展示的 QQ 群号；点那一行复制到剪贴板。 */
+private const val QQ_GROUP = "1138290117"
 
 /**
  * 关于页致谢区块的三个参考项目。

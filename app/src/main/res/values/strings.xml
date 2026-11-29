@@ -326,6 +326,8 @@
 
     <string name="low_threshold_title">低电量阈值</string>
     <string name="low_threshold_summary" formatted="false">默认 20%，可调 5–50%。</string>
+    <string name="critical_threshold_title">危险电量阈值</string>
+    <string name="critical_threshold_summary" formatted="false">默认 20%，最高与低电量阈值相同；低于该电量显示危险颜色。</string>
 
     <string name="stroke_title">环线粗细</string>
     <string name="stroke_summary">默认 14dp，可调 4–16dp。</string>
@@ -450,6 +452,11 @@
     <string name="about_github_title">GitHub 仓库</string>
     <string name="about_update_title">更新</string>
     <string name="about_update_summary">更新不频繁，只有周末有空处理；也可以自己拿源码让 AI 改。新版本发布在 Releases 里。</string>
+    <string name="about_qq_title">QQ 群</string>
+    <string name="about_qq_summary">群号 1138290117，点击复制</string>
+    <string name="about_qq_copied">群号已复制，打开 QQ 搜索即可加入</string>
+    <string name="backup_preset_title">导入作者自用配置</string>
+    <string name="backup_preset_summary">随包内置，点一下直接导入；会覆盖当前全部设置。</string>
     <string name="about_trae_title">TRAE 邀请链接</string>
     <string name="about_trae_summary">我在用 TRAE AI 编程工具，各类任务都能搞定。通过我的分享链接注册并登录桌面端，新用户一次性获得 3,000 积分。只有通过分享链接才有效。</string>
     <string name="about_reward_title">赞赏码</string>
