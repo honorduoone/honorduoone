@@ -214,6 +214,7 @@ internal fun SectionTitle(title: String) {
  * would be a second thing to keep in step with the switch table.
  */
 internal enum class RoleColor(val labelRes: Int) {
+    Normal(R.string.color_normal_title),
     Low(R.string.color_low_title),
     Charging(R.string.color_charging_title),
     Critical(R.string.color_critical_title),
@@ -305,6 +306,10 @@ fun SettingsScreen(repository: SettingsRepository) {
     var diagnosticsData by remember { mutableStateOf<DiagnosticsData?>(null) }
     // 后声明的 BackHandler 优先级更高，诊断页开着时先把这一层关掉。
     BackHandler(enabled = diagnosticsOpen) { diagnosticsOpen = false }
+
+    // 首次使用（以及每次更新后）的使用说明弹窗：只要没勾「不再提示」，每次冷启动
+    // 都会弹出；「仅关闭一次」只把这次关掉，下次打开还会再看到。
+    var showWelcome by rememberSaveable { mutableStateOf(!repository.welcomeNever()) }
 
     // The framework service can bind or die at any moment; both the status row
     // and every remote write have to follow it.
@@ -690,6 +695,7 @@ fun SettingsScreen(repository: SettingsRepository) {
                                             }
                                         },
                                         onOpenDiagnostics = { diagnosticsOpen = true },
+                                        onShowUsage = { showWelcome = true },
                                         onUndo = showUndo,
                                     ) { block -> update(block) }
                                 }
@@ -710,6 +716,10 @@ fun SettingsScreen(repository: SettingsRepository) {
                     onPick = { onDark, argb ->
                         update { repo ->
                             when (current) {
+                                RoleColor.Normal ->
+                                    if (onDark) repo.setColorNormalOnDark(argb)
+                                    else repo.setColorNormalOnLight(argb)
+
                                 RoleColor.Critical ->
                                     if (onDark) repo.setColorCriticalOnDark(argb)
                                     else repo.setColorCriticalOnLight(argb)
@@ -790,6 +800,15 @@ fun SettingsScreen(repository: SettingsRepository) {
                     update { it.resetRoleColors() }
                     resettingColors = false
                 },
+            )
+
+            WelcomeDialog(
+                show = showWelcome,
+                onNever = {
+                    repository.setWelcomeNever(true)
+                    showWelcome = false
+                },
+                onDismiss = { showWelcome = false },
             )
         }
     }
@@ -1700,6 +1719,15 @@ private fun SettingsSearchResults(
         SearchExtra(R.string.critical_threshold_title, R.string.critical_threshold_summary, batteryLabel) {
             onOpenPart(TrioSettingsPart.Battery)
         },
+        SearchExtra(R.string.charging_threshold_title, R.string.charging_threshold_summary, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.normal_threshold_title, R.string.normal_threshold_summary, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
+        SearchExtra(R.string.color_normal_title, null, batteryLabel) {
+            onOpenPart(TrioSettingsPart.Battery)
+        },
         SearchExtra(R.string.color_role_title, null, batteryLabel) {
             onOpenPart(TrioSettingsPart.Battery)
         },
@@ -1715,6 +1743,7 @@ private fun SettingsSearchResults(
         SearchExtra(R.string.backup_export_title, R.string.backup_export_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.backup_import_title, R.string.backup_import_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.backup_preset_title, R.string.backup_preset_summary, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.usage_title, R.string.usage_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.diag_entry_title, R.string.diag_entry_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.debug_title, R.string.debug_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.font_title, R.string.font_summary_system, aboutLabel, onOpenAbout),
@@ -2001,6 +2030,7 @@ private fun LazyListScope.aboutTab(
     onImportBackup: () -> Unit,
     onImportPreset: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onShowUsage: () -> Unit,
     onUndo: (String, () -> Unit) -> Unit,
     update: ((SettingsRepository) -> Unit) -> Unit,
 ) {
@@ -2008,6 +2038,18 @@ private fun LazyListScope.aboutTab(
         ActivatedRow(settings = settings, service = service, update = update, onUndo = onUndo)
     }
     item { InfoCard(service = service) }
+    // 使用说明：首次弹窗的同一份内容，随时可从关于页回看。
+    item { SectionTitle(stringResource(R.string.group_usage)) }
+    item {
+        Card {
+            ArrowPreference(
+                title = stringResource(R.string.usage_title),
+                summary = stringResource(R.string.usage_summary),
+                insideMargin = SettingsItemMargin,
+                onClick = onShowUsage,
+            )
+        }
+    }
     item { SectionTitle(stringResource(R.string.group_source)) }
     item {
         var showReward by remember { mutableStateOf(false) }
@@ -2446,24 +2488,12 @@ private fun LauncherIconCard() {
 }
 
 /**
- * 已知会与本模块抢同一批状态栏槽位的模块包名。
+ * 冲突提示：直接读 LSPosed 的模块配置库，列出所有启用且勾选了「系统界面」作用域的
+ * 其它模块。
  *
- * 只在「关于」页做提示用：设置 App 没有 root，读不到 LSPosed 里谁被勾选，
- * 因此这里检测的是「已安装」而不是「已启用」，文案也按「已安装」措辞。
- */
-private val CONFLICT_PACKAGES = listOf(
-    "io.github.honorduo", // 上游 HonorDuo
-    "io.github.yixing233.hyperduo", // 上游 HyperDuo
-    "io.github.honorduobar", // HonorDuoBar
-    "com.honor.duo", // 早期 HonorDuo 包名
-)
-
-/**
- * 冲突提示：开关打开后，在关于页列出已安装的同类状态栏模块。
- *
- * 同装多个模块时它们会各自 Hook 同一批 SystemUI 视图，最后一次写入的赢，
- * 表现为图标闪烁或一半样式生效。设置进程只能看到包是否已安装，看不到
- * LSPosed 的作用域勾选，所以这里只报「已安装」，并提示去核对作用域。
+ * 设置进程没有 root，读取走与「重启作用域」同一条 `su` 通道，见 [ConflictScanner]。
+ * 因此这里拿到的是 LSPosed 里真实的勾选状态，而不是按包名猜「装了没有」；换模块、
+ * 改作用域后点「刷新」即可重读，不用重启本 App。
  */
 @Composable
 private fun ConflictWarningCard(
@@ -2471,17 +2501,19 @@ private fun ConflictWarningCard(
     update: ((SettingsRepository) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
-    val installed = remember(context, settings.conflictWarning) {
+    var dismissed by remember(context) { mutableStateOf(readDismissedConflicts(context)) }
+    var refreshKey by remember { mutableStateOf(0) }
+    var scan by remember { mutableStateOf<ConflictScan?>(null) }
+
+    LaunchedEffect(settings.conflictWarning, refreshKey) {
         if (!settings.conflictWarning) {
-            emptyList()
-        } else {
-            CONFLICT_PACKAGES.filter { pkg ->
-                pkg != context.packageName && runCatching {
-                    context.packageManager.getPackageInfo(pkg, 0)
-                }.isSuccess
-            }
+            scan = null
+            return@LaunchedEffect
         }
+        scan = ConflictScan.Loading
+        scan = ConflictScanner.scan(context, context.packageName)
     }
+
     Card {
         SwitchPreference(
             checked = settings.conflictWarning,
@@ -2491,22 +2523,136 @@ private fun ConflictWarningCard(
             insideMargin = SettingsItemMargin,
         )
         if (settings.conflictWarning) {
-            Text(
-                text = if (installed.isEmpty()) {
-                    stringResource(R.string.conflict_none)
-                } else {
-                    stringResource(R.string.conflict_found, installed.joinToString("、"))
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = if (installed.isEmpty()) {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                } else {
-                    MiuixTheme.colorScheme.error
-                },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.conflict_scope_hint),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = stringResource(R.string.conflict_refresh),
+                    enabled = scan !is ConflictScan.Loading,
+                    onClick = {
+                        // 忽略名单也可能在别处变过，刷新时一并重读。
+                        dismissed = readDismissedConflicts(context)
+                        refreshKey++
+                    },
+                )
+            }
+            when (val state = scan) {
+                null, ConflictScan.Loading -> ConflictStatusText(
+                    text = stringResource(R.string.conflict_scanning),
+                    error = false,
+                )
+                is ConflictScan.Failed -> ConflictStatusText(
+                    text = stringResource(
+                        R.string.conflict_scan_failed,
+                        state.detail ?: "?",
+                    ),
+                    error = true,
+                )
+                ConflictScan.Empty -> ConflictStatusText(
+                    text = stringResource(R.string.conflict_none),
+                    error = false,
+                )
+                is ConflictScan.Found -> {
+                    val visible = state.modules.filterNot { it.packageName in dismissed }
+                    if (visible.isEmpty()) {
+                        ConflictStatusText(
+                            text = stringResource(R.string.conflict_all_dismissed),
+                            error = false,
+                        )
+                    } else {
+                        visible.forEach { module ->
+                            ConflictModuleRow(
+                                module = module,
+                                onDismiss = {
+                                    val next = dismissed + module.packageName
+                                    storeDismissedConflicts(context, next)
+                                    dismissed = next
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            // 忽略名单可能包含已卸载的模块；不管当前扫描结果如何，都留一个恢复入口，
+            // 否则「不再提示」就成了不可撤销的操作。
+            if (dismissed.isNotEmpty()) {
+                TextButton(
+                    text = stringResource(R.string.conflict_restore, dismissed.size),
+                    onClick = {
+                        storeDismissedConflicts(context, emptySet())
+                        dismissed = emptySet()
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ConflictStatusText(text: String, error: Boolean) {
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.body2,
+        color = if (error) {
+            MiuixTheme.colorScheme.error
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+    )
+}
+
+/** 一条冲突模块：名称与包名，右侧是只针对这一条的「不再提示」。 */
+@Composable
+private fun ConflictModuleRow(module: ConflictModule, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = module.label,
+                style = MiuixTheme.textStyles.body2,
+            )
+            Text(
+                text = module.packageName,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        TextButton(
+            text = stringResource(R.string.conflict_dismiss),
+            onClick = onDismiss,
+        )
+    }
+}
+
+/** 「不再提示」名单存在设置 App 自己的 prefs 里，不推送给框架。 */
+private fun readDismissedConflicts(context: Context): Set<String> =
+    context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+        .getString(Prefs.KEY_CONFLICT_DISMISSED, null)
+        ?.lineSequence()
+        ?.filter { it.isNotBlank() }
+        ?.toSet()
+        .orEmpty()
+
+private fun storeDismissedConflicts(context: Context, packages: Set<String>) {
+    context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(Prefs.KEY_CONFLICT_DISMISSED, packages.joinToString("\n"))
+        .apply()
 }
 
 /** The alias that carries the launcher intent-filter; see the manifest. */
@@ -2726,9 +2872,56 @@ private fun ResetColorsDialog(
  * 二维码按原始像素解码）。`if (!show) return` 保证关闭状态下不构造 [Image]，
  * 也就不会解码这张 1229×1229 的位图。
  */
+/**
+ * 首次使用说明弹窗。
+ *
+ * 触发规则：只要没点过「不再提示」，每次冷启动（含模块更新后第一次打开）都会弹出；
+ * 「仅关闭一次」只关掉当前这一次，下次打开仍会弹出。两个按钮一主一次：
+ * 主按钮把选择写进偏好（[SettingsRepository.setWelcomeNever]），副按钮只改本页状态。
+ * 关于页的「使用说明」入口复用这一个弹窗，方便随时回看。
+ */
 @Composable
-private fun RewardQrDialog(show: Boolean, onDismiss: () -> Unit) {
+private fun WelcomeDialog(
+    show: Boolean,
+    onNever: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     if (!show) return
+    OverlayDialog(
+        show = true,
+        title = stringResource(R.string.welcome_title),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                text = stringResource(R.string.welcome_steps),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = stringResource(R.string.welcome_once),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = onNever,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = stringResource(R.string.welcome_never))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewardQrDialog(show: Boolean, onDismiss: () -> Unit) {    if (!show) return
     OverlayDialog(
         show = true,
         title = stringResource(R.string.about_reward_dialog_title),
@@ -2788,7 +2981,7 @@ private fun ColorDialog(
                 ) { onDark = true }
             }
             ColorPalette(
-                color = Color(colorFor(settings, role, onDark)),
+                color = Color(swatchColorFor(settings, role, onDark)),
                 onColorChanged = { picked -> onPick(onDark, picked.toArgb()) },
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -2798,7 +2991,10 @@ private fun ColorDialog(
             ) {
                 TextButton(
                     text = stringResource(R.string.color_reset_default),
-                    onClick = { onPick(onDark, defaultColorFor(role, onDark)) },
+                    // 正常电量的「默认」是哨兵值 0（跟随系统前景色），不是那块灰色。
+                    onClick = {
+                        onPick(onDark, if (role == RoleColor.Normal) 0 else defaultColorFor(role, onDark))
+                    },
                 )
             }
         }
@@ -2957,6 +3153,7 @@ internal fun IntSlider(
  */
 internal fun colorFor(settings: TrioSettings, role: RoleColor, onDark: Boolean): Int =
     when (role) {
+        RoleColor.Normal -> if (onDark) settings.normalOnDark else settings.normalOnLight
         RoleColor.Critical -> if (onDark) settings.criticalOnDark else settings.criticalOnLight
         RoleColor.Low -> if (onDark) settings.lowOnDark else settings.lowOnLight
         RoleColor.Charging -> if (onDark) settings.chargingOnDark else settings.chargingOnLight
@@ -2969,12 +3166,34 @@ internal fun colorFor(settings: TrioSettings, role: RoleColor, onDark: Boolean):
 
 internal fun defaultColorFor(role: RoleColor, onDark: Boolean): Int =
     when (role) {
+        // 正常电量的默认是「跟随系统前景色」的哨兵值 0；色板与选色器需要一个
+        // 能看见的颜色，所以这里给一个中性灰做展示，真正的 0 只存在设置里。
+        RoleColor.Normal ->
+            if (onDark) NORMAL_COLOR_SAMPLE_DARK else NORMAL_COLOR_SAMPLE_LIGHT
         RoleColor.Critical -> if (onDark) Prefs.DEF_COLOR_CRITICAL_ON_DARK else Prefs.DEF_COLOR_CRITICAL_ON_LIGHT
         RoleColor.Low -> if (onDark) Prefs.DEF_COLOR_LOW_ON_DARK else Prefs.DEF_COLOR_LOW_ON_LIGHT
         RoleColor.Charging -> if (onDark) Prefs.DEF_COLOR_CHARGING_ON_DARK else Prefs.DEF_COLOR_CHARGING_ON_LIGHT
         RoleColor.HighTemp -> if (onDark) Prefs.DEF_COLOR_HIGH_TEMP_ON_DARK else Prefs.DEF_COLOR_HIGH_TEMP_ON_LIGHT
         RoleColor.ClockWeekday, RoleColor.ClockDate, RoleColor.ClockLunar, RoleColor.ClockWeather -> Prefs.DEF_COLOR_CLOCK
     }
+
+/** 正常电量颜色未设置（哨兵值 0）时，色板与选色器里展示的中性灰。 */
+private const val NORMAL_COLOR_SAMPLE_DARK = 0xFFE0E0E0.toInt()
+private const val NORMAL_COLOR_SAMPLE_LIGHT = 0xFF444444.toInt()
+
+/**
+ * 色板显示用：把「跟随系统」的哨兵值换成看得见的灰色。
+ *
+ * [colorFor] 返回存储值（0 表示跟随系统前景色），直接喂给色板会画成全透明；
+ * 只有「正常电量」这个角色可能还留着哨兵值。
+ */
+internal fun swatchColorFor(settings: TrioSettings, role: RoleColor, onDark: Boolean): Int {
+    val stored = colorFor(settings, role, onDark)
+    if (role == RoleColor.Normal && stored == 0) {
+        return if (onDark) NORMAL_COLOR_SAMPLE_DARK else NORMAL_COLOR_SAMPLE_LIGHT
+    }
+    return stored
+}
 
 /** Palette for the activation card, sampled off the reference screenshot. */
 private val ActivatedContainer = Color(0xFFE4F9E5)

@@ -752,7 +752,7 @@ internal fun slidersForEditor(part: TrioSettingsPart): List<SliderSpec> = when (
  * offer and say so instead of showing a row that would do nothing.
  */
 internal fun roleColorsForPart(part: TrioZones.Part): List<RoleColor> = when (part) {
-    TrioZones.Part.VALUE -> listOf(RoleColor.Low, RoleColor.Critical)
+    TrioZones.Part.VALUE -> listOf(RoleColor.Normal, RoleColor.Low, RoleColor.Critical)
     TrioZones.Part.BOLT -> listOf(RoleColor.Charging)
     TrioZones.Part.CLOCK -> listOf(RoleColor.ClockWeekday, RoleColor.ClockDate, RoleColor.ClockLunar, RoleColor.ClockWeather)
     else -> emptyList()
@@ -794,7 +794,7 @@ internal fun PartSettingsSheet(
     val controls = contentControlsFor(part)
     val colors = when (part) {
         TrioSettingsPart.Battery ->
-            listOf(RoleColor.Low, RoleColor.Charging, RoleColor.Critical)
+            listOf(RoleColor.Normal, RoleColor.Low, RoleColor.Charging, RoleColor.Critical)
         TrioSettingsPart.Readouts ->
             listOf(RoleColor.HighTemp)
         else -> part.part?.let(::roleColorsForPart).orEmpty()
@@ -911,6 +911,26 @@ internal fun PartSettingsSheet(
                             onValueChange = { value -> update { it.setCriticalThreshold(value) } },
                             onReset = { update { it.setCriticalThreshold(Prefs.DEF_CRITICAL_THRESHOLD) } },
                         )
+                        IntSlider(
+                            value = settings.chargingThreshold,
+                            min = Prefs.MIN_BATTERY_THRESHOLD,
+                            max = Prefs.MAX_BATTERY_THRESHOLD,
+                            title = stringResource(R.string.charging_threshold_title),
+                            summary = stringResource(R.string.charging_threshold_summary),
+                            enabled = true,
+                            onValueChange = { value -> update { it.setChargingThreshold(value) } },
+                            onReset = { update { it.setChargingThreshold(Prefs.DEF_CHARGING_THRESHOLD) } },
+                        )
+                        IntSlider(
+                            value = settings.normalThreshold,
+                            min = Prefs.MIN_BATTERY_THRESHOLD,
+                            max = Prefs.MAX_BATTERY_THRESHOLD,
+                            title = stringResource(R.string.normal_threshold_title),
+                            summary = stringResource(R.string.normal_threshold_summary),
+                            enabled = true,
+                            onValueChange = { value -> update { it.setNormalThreshold(value) } },
+                            onReset = { update { it.setNormalThreshold(Prefs.DEF_NORMAL_THRESHOLD) } },
+                        )
                     }
                 }
                 if (part == TrioSettingsPart.Readouts && settings.perfTemp) {
@@ -955,8 +975,8 @@ internal fun PartSettingsSheet(
                         insideMargin = SettingsItemMargin,
                         startAction = {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Swatch(colorFor(settings, role, onDark = true))
-                                Swatch(colorFor(settings, role, onDark = false))
+                                Swatch(swatchColorFor(settings, role, onDark = true))
+                                Swatch(swatchColorFor(settings, role, onDark = false))
                             }
                         },
                         onClick = { onEditColor(role) },

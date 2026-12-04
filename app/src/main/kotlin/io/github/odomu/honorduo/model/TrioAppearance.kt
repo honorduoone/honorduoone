@@ -343,12 +343,16 @@ class TrioAppearance(c: TrioSettings) {
     @JvmField val chargingOnLight: Int = c.chargingOnLight
     @JvmField val lowOnDark: Int = c.lowOnDark
     @JvmField val lowOnLight: Int = c.lowOnLight
+    @JvmField val normalOnDark: Int = c.normalOnDark
+    @JvmField val normalOnLight: Int = c.normalOnLight
     @JvmField val roleColorsTemp: Boolean = c.roleColorsTemp
     @JvmField val tempThreshold: Int = c.tempThreshold
     @JvmField val highTempOnDark: Int = c.highTempOnDark
     @JvmField val highTempOnLight: Int = c.highTempOnLight
     @JvmField val lowThreshold: Int = c.lowThreshold
     @JvmField val criticalThreshold: Int = c.criticalThreshold
+    @JvmField val chargingThreshold: Int = c.chargingThreshold
+    @JvmField val normalThreshold: Int = c.normalThreshold
 
     @JvmField val ringStroke: Int = c.ringStroke
     @JvmField val arcStroke: Int = c.arcStroke
@@ -1090,8 +1094,9 @@ class TrioAppearance(c: TrioSettings) {
             // the renderer's business.
             Prefs.PART_CLOCK -> true
             // The two watt figures are one reading split by state: charging and running.
-            // 「功率」是通用瓦数读数：充放电都显示，否则不充电时放在中部会整格空白。
-            Prefs.PART_POWER -> !TrioState.sChargePowerW.isNaN()
+            // 「功率」只在充电时显示（#7 项需求）：不充电时整格让给别的件，
+            // 放电功率交给「放电功率」组件（PART_RUNNING）自己决定去留。
+            Prefs.PART_POWER -> charging && !TrioState.sChargePowerW.isNaN()
             Prefs.PART_RUNNING -> !charging && !TrioState.sChargePowerW.isNaN()
             Prefs.PART_TEMP -> TrioState.sBatteryTempC != TrioState.TEMP_UNKNOWN &&
                 (!a.perfTempChargingOnly || charging)

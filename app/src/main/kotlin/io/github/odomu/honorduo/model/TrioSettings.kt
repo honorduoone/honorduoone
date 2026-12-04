@@ -306,9 +306,17 @@ class TrioSettings {
     @JvmField
     var lowOnLight = Prefs.DEF_COLOR_LOW_ON_LIGHT
     @JvmField
+    var normalOnDark = Prefs.DEF_COLOR_NORMAL_ON_DARK
+    @JvmField
+    var normalOnLight = Prefs.DEF_COLOR_NORMAL_ON_LIGHT
+    @JvmField
     var lowThreshold = Prefs.DEF_LOW_THRESHOLD
     @JvmField
     var criticalThreshold = Prefs.DEF_CRITICAL_THRESHOLD
+    @JvmField
+    var chargingThreshold = Prefs.DEF_CHARGING_THRESHOLD
+    @JvmField
+    var normalThreshold = Prefs.DEF_NORMAL_THRESHOLD
     @JvmField
     var roleColorsTemp = Prefs.DEF_ROLE_COLORS_TEMP
     @JvmField
@@ -918,6 +926,18 @@ class TrioSettings {
                 Prefs.MIN_CRITICAL_THRESHOLD,
                 minOf(Prefs.MAX_CRITICAL_THRESHOLD, s.lowThreshold),
             )
+            s.chargingThreshold = Prefs.clamp(
+                p.getInt(Prefs.KEY_CHARGING_THRESHOLD, Prefs.DEF_CHARGING_THRESHOLD),
+                Prefs.MIN_BATTERY_THRESHOLD,
+                Prefs.MAX_BATTERY_THRESHOLD,
+            )
+            s.normalThreshold = Prefs.clamp(
+                p.getInt(Prefs.KEY_NORMAL_THRESHOLD, Prefs.DEF_NORMAL_THRESHOLD),
+                Prefs.MIN_BATTERY_THRESHOLD,
+                Prefs.MAX_BATTERY_THRESHOLD,
+            )
+            s.normalOnDark = p.getInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, Prefs.DEF_COLOR_NORMAL_ON_DARK)
+            s.normalOnLight = p.getInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, Prefs.DEF_COLOR_NORMAL_ON_LIGHT)
 
             s.ringStroke = Prefs.clamp(
                 p.getInt(Prefs.KEY_RING_STROKE, Prefs.DEF_RING_STROKE),
@@ -1290,6 +1310,18 @@ class TrioSettings {
                 Prefs.MIN_CRITICAL_THRESHOLD,
                 minOf(Prefs.MAX_CRITICAL_THRESHOLD, s.lowThreshold),
             )
+            s.chargingThreshold = Prefs.clamp(
+                bundle.getInt(Prefs.KEY_CHARGING_THRESHOLD, Prefs.DEF_CHARGING_THRESHOLD),
+                Prefs.MIN_BATTERY_THRESHOLD,
+                Prefs.MAX_BATTERY_THRESHOLD,
+            )
+            s.normalThreshold = Prefs.clamp(
+                bundle.getInt(Prefs.KEY_NORMAL_THRESHOLD, Prefs.DEF_NORMAL_THRESHOLD),
+                Prefs.MIN_BATTERY_THRESHOLD,
+                Prefs.MAX_BATTERY_THRESHOLD,
+            )
+            s.normalOnDark = bundle.getInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, Prefs.DEF_COLOR_NORMAL_ON_DARK)
+            s.normalOnLight = bundle.getInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, Prefs.DEF_COLOR_NORMAL_ON_LIGHT)
 
             s.ringStroke = Prefs.clamp(
                 bundle.getInt(Prefs.KEY_RING_STROKE, Prefs.DEF_RING_STROKE),
@@ -1702,6 +1734,10 @@ class TrioSettings {
         s.lowOnLight = lowOnLight
         s.lowThreshold = lowThreshold
         s.criticalThreshold = criticalThreshold
+        s.chargingThreshold = chargingThreshold
+        s.normalThreshold = normalThreshold
+        s.normalOnDark = normalOnDark
+        s.normalOnLight = normalOnLight
         s.roleColorsTemp = roleColorsTemp
         s.tempThreshold = tempThreshold
         s.highTempOnDark = highTempOnDark
@@ -1869,6 +1905,10 @@ class TrioSettings {
             Prefs.KEY_COLOR_LOW_ON_LIGHT -> lowOnLight = src.lowOnLight
             Prefs.KEY_LOW_THRESHOLD -> lowThreshold = src.lowThreshold
             Prefs.KEY_CRITICAL_THRESHOLD -> criticalThreshold = src.criticalThreshold
+            Prefs.KEY_CHARGING_THRESHOLD -> chargingThreshold = src.chargingThreshold
+            Prefs.KEY_NORMAL_THRESHOLD -> normalThreshold = src.normalThreshold
+            Prefs.KEY_COLOR_NORMAL_ON_DARK -> normalOnDark = src.normalOnDark
+            Prefs.KEY_COLOR_NORMAL_ON_LIGHT -> normalOnLight = src.normalOnLight
             Prefs.KEY_ROLE_COLORS_TEMP -> roleColorsTemp = src.roleColorsTemp
             Prefs.KEY_TEMP_THRESHOLD -> tempThreshold = src.tempThreshold
             Prefs.KEY_COLOR_HIGH_TEMP_ON_DARK -> highTempOnDark = src.highTempOnDark
@@ -2035,6 +2075,10 @@ class TrioSettings {
         putInt(Prefs.KEY_COLOR_LOW_ON_LIGHT, lowOnLight)
         putInt(Prefs.KEY_LOW_THRESHOLD, lowThreshold)
         putInt(Prefs.KEY_CRITICAL_THRESHOLD, criticalThreshold)
+        putInt(Prefs.KEY_CHARGING_THRESHOLD, chargingThreshold)
+        putInt(Prefs.KEY_NORMAL_THRESHOLD, normalThreshold)
+        putInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, normalOnDark)
+        putInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, normalOnLight)
         putBoolean(Prefs.KEY_ROLE_COLORS_TEMP, roleColorsTemp)
         putInt(Prefs.KEY_TEMP_THRESHOLD, tempThreshold)
         putInt(Prefs.KEY_COLOR_HIGH_TEMP_ON_DARK, highTempOnDark)
@@ -2192,6 +2236,10 @@ class TrioSettings {
             lowOnLight == other.lowOnLight &&
             lowThreshold == other.lowThreshold &&
             criticalThreshold == other.criticalThreshold &&
+            chargingThreshold == other.chargingThreshold &&
+            normalThreshold == other.normalThreshold &&
+            normalOnDark == other.normalOnDark &&
+            normalOnLight == other.normalOnLight &&
             roleColorsTemp == other.roleColorsTemp &&
             tempThreshold == other.tempThreshold &&
             highTempOnDark == other.highTempOnDark &&

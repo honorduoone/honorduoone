@@ -67,6 +67,19 @@ object TrioRenderer {
     private val WIFI_MIDDLE = WIFI_PATHS[1]
     private val WIFI_OUTER = WIFI_PATHS[2]
     private val WIFI_INNER = WIFI_PATHS[3]
+
+    /**
+     * Wi-Fi generations as `WifiInfo.getWifiStandard` reports them.
+     *
+     * These are 802.11 identifiers, not marketing names: 11AX is 6 and 11BE
+     * (Wi-Fi 7, API 33+) is **8**, not 7. 11AD is 7, the value some ROMs still
+     * answer for an 11be link; no phone ships 60GHz WiGig, so it reads as "7"
+     * as well. Kept as literals because the module's own minSdk predates the
+     * 11BE constant.
+     */
+    private const val WIFI_STANDARD_11AX = 6
+    private const val WIFI_STANDARD_11AD = 7
+    private const val WIFI_STANDARD_11BE = 8
     private val ARC = RectF()
     /** 蓝牙电量正方环用的可复用对象。 */
     private val RING_RECT = RectF()
@@ -592,7 +605,7 @@ object TrioRenderer {
                 if (part == Prefs.PART_WIFI) {
                     val extra = max(0f, a.arcStroke - TrioGeometry.W_STROKE)
                     val scale = min(
-                        width / (TrioGeometry.W_INK_W + extra),
+                        width / (TrioGeometry.W_BOX_W + extra),
                         height / (TrioGeometry.W_INK_H + extra),
                     ) * RING_WIFI_BOOST * a.wifiScaleFactor()
                     c.scale(scale, scale)
@@ -1020,27 +1033,26 @@ object TrioRenderer {
         val inactive = withAlpha(fg, a.trackAlpha)
         val ringStroke = a.ringStroke * TrioGeometry.RING_STROKE_RATIO
         val strokeWidth = TrioGeometry.flankWifiStroke(ringStroke)
-        val innerR = TrioGeometry.flankWifiInnerR(ringStroke, TrioGeometry.B_R)
-        val outerR = TrioGeometry.flankWifiOuterR(ringStroke, TrioGeometry.B_R)
         STROKE.strokeWidth = strokeWidth
         STROKE.strokeCap = Paint.Cap.ROUND
         STROKE.style = Paint.Style.STROKE
         // 扇形保留自己的跨度，只有半径跟着环走，内弧才不会压到环的描边上。
         val centreDeg = if (isLeft) 180f else 0f
 
-        ARC.set(cx - innerR, cy - innerR, cx + innerR, cy + innerR)
-        STROKE.color = if (wifiLevel >= 1) fg else inactive
-        c.drawArc(
-            ARC, centreDeg - TrioGeometry.FLANK_WIFI_SWEEP_INNER * 0.5f,
-            TrioGeometry.FLANK_WIFI_SWEEP_INNER, false, STROKE,
+        // 三道弧从内向外逐级点亮（1/2/3 格），跨度逐级加大：
+        // 「WiFi 也是三行」——与环内 Wi-Fi（点 + 两道弧）同为一套三级读数。
+        val arcs = arrayOf(
+            Triple(centreDeg, TrioGeometry.FLANK_WIFI_SWEEP_INNER, 0),
+            Triple(centreDeg, TrioGeometry.FLANK_WIFI_SWEEP_MIDDLE, 1),
+            Triple(centreDeg, TrioGeometry.FLANK_WIFI_SWEEP_OUTER, 2),
         )
-
-        ARC.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
-        STROKE.color = if (wifiLevel >= 3) fg else inactive
-        c.drawArc(
-            ARC, centreDeg - TrioGeometry.FLANK_WIFI_SWEEP_OUTER * 0.5f,
-            TrioGeometry.FLANK_WIFI_SWEEP_OUTER, false, STROKE,
-        )
+        for ((index, arc) in arcs.withIndex()) {
+            val (centre, sweep, tier) = arc
+            val r = TrioGeometry.flankWifiArcR(ringStroke, TrioGeometry.B_R, index)
+            ARC.set(cx - r, cy - r, cx + r, cy + r)
+            STROKE.color = if (wifiLevel >= tier + 1) fg else inactive
+            c.drawArc(ARC, centre - sweep * 0.5f, sweep, false, STROKE)
+        }
     }
 
     /**
@@ -1238,6 +1250,12 @@ object TrioRenderer {
         STROKE.strokeCap = Paint.Cap.ROUND
         STROKE.style = Paint.Style.STROKE
 
+        // 第一格是一颗点，嵌在端帽半圆的空心里；两道弧在外侧逐级点亮（2/3 格）。
+        // 胶囊端部没有向外的余量，第三道读数只能朝内放——端帽内部本来就是空的。
+        FILL.style = Paint.Style.FILL
+        FILL.color = if (wifiLevel >= 1) fg else inactive
+        c.drawCircle(arcCenterCx, capCy, strokeWidth * 0.72f, FILL)
+
         // 三个数依次是起始角、跨度、半径相对端部半圆的外扩量。
         val arcs = if (isLeft) {
             arrayOf(Triple(156f, 48f, 9.0f), Triple(144f, 72f, 19.0f))
@@ -1248,7 +1266,7 @@ object TrioRenderer {
             val (startAngle, sweepAngle, offset) = arcs[idx]
             val r = capR + offset
             ARC.set(arcCenterCx - r, capCy - r, arcCenterCx + r, capCy + r)
-            val active = if (idx == 0) wifiLevel >= 1 else wifiLevel >= 3
+            val active = if (idx == 0) wifiLevel >= 2 else wifiLevel >= 3
             STROKE.color = if (active) fg else inactive
             c.drawArc(ARC, startAngle, sweepAngle, false, STROKE)
         }
@@ -1404,7 +1422,7 @@ object TrioRenderer {
                 )
             }
             Prefs.PART_WIFI -> {
-                val ink = TrioGeometry.W_INK_W * TrioGeometry.capWifiScale(stroke) *
+                val ink = TrioGeometry.W_BOX_W * TrioGeometry.capWifiScale(stroke) *
                     a.wifiScaleFactor()
                 val wx = alignedCx(anchorX, ink, align)
                 drawCapsuleWifi(
@@ -2295,9 +2313,16 @@ object TrioRenderer {
      *
      * Priority: charging first - a plugged-in battery keeps the charging colour
      * whatever its level - then critical battery, then power-save/low battery, then
-     * the framework's own foreground. [isDarkBackground] tells which variant of a
-     * role colour to use: a light icon colour means the status bar is dark, so the
-     * light-background variant applies.
+     * the normal-battery colour (when one is set), then the framework's own
+     * foreground. [isDarkBackground] tells which variant of a role colour to use: a
+     * light icon colour means the status bar is dark, so the light-background variant
+     * applies.
+     *
+     * The bands are threshold-driven and all four thresholds read 0..100:
+     * charging (only while plugged, up to [TrioAppearance.chargingThreshold]),
+     * critical, low, and normal. A normal colour of 0 is "follow the system
+     * foreground", which is the shipped default and why the last two bands
+     * collapse into one for anyone who never picked a normal colour.
      */
     fun roleColor(
         a: TrioAppearance?, level: Int, charging: Boolean,
@@ -2307,7 +2332,7 @@ object TrioRenderer {
             return fg
         }
         val dark = isDarkBackground(fg)
-        if (charging) {
+        if (charging && (level < 0 || level <= a.chargingThreshold)) {
             return if (dark) a.chargingOnDark else a.chargingOnLight
         }
         if (level >= 0 && level < a.criticalThreshold) {
@@ -2315,6 +2340,13 @@ object TrioRenderer {
         }
         if (powerSave || low || (level >= 0 && level <= a.lowThreshold)) {
             return if (dark) a.lowOnDark else a.lowOnLight
+        }
+        if (level < 0 || level <= a.normalThreshold) {
+            val normal = if (dark) a.normalOnDark else a.normalOnLight
+            // 0 是「跟随系统」的哨兵值：一个真实的颜色永远不会是全零 ARGB。
+            if (normal != 0) {
+                return normal
+            }
         }
         return fg
     }
@@ -3129,7 +3161,7 @@ object TrioRenderer {
                 if (hasWifi) {
                     val extra = max(0f, a.arcStroke - TrioGeometry.W_STROKE)
                     val endScale = min(
-                        MORPH_WIFI_W / (TrioGeometry.W_INK_W + extra),
+                        MORPH_WIFI_W / (TrioGeometry.W_BOX_W + extra),
                         (MORPH_PILL_BOTTOM - MORPH_PILL_TOP) / (TrioGeometry.W_INK_H + extra),
                     ) * a.wifiScaleFactor()
                     val startScale = if (capsule) {
@@ -3143,7 +3175,7 @@ object TrioRenderer {
                             1 -> TrioGeometry.DOT_BOX_CENTRE
                             else -> TrioGeometry.DOT_BOX_BOTTOM
                         }
-                        min(slotW / (TrioGeometry.W_INK_W + extra), slotH / (TrioGeometry.W_INK_H + extra)) *
+                        min(slotW / (TrioGeometry.W_BOX_W + extra), slotH / (TrioGeometry.W_INK_H + extra)) *
                             RING_WIFI_BOOST * a.wifiScaleFactor()
                     }
                     val s = lerp(startScale, endScale, t)
@@ -3245,8 +3277,10 @@ object TrioRenderer {
      * all at 0.8x the usual stroke to keep daylight between the four marks.
      *
      * A Wi-Fi 6/7 link carries a small generation badge at the lower right of the
-     * arcs, and the traffic-arrows switch adds an up/down pair at the left of the
-     * dot (dim while the direction is idle).
+     * arcs - inside the wider [TrioGeometry.W_BOX_W] every arrangement fits, so the
+     * digit is never crowded by the arcs or pushed over the host's stroke. The
+     * traffic-arrows switch adds an up/down pair at the left of the dot (dim while
+     * the direction is idle).
      *
      * Inactive levels are rendered using trackAlpha when trackAlpha > 0.
      */
@@ -3311,15 +3345,36 @@ object TrioRenderer {
             }
         }
 
-        // Wi-Fi 6/7 badge
-        val standard = TrioState.sWifiStandard
-        if (standard == 6 || standard == 7) {
+        // Wi-Fi 6/7 generation badge. Drawn last so no arc can cover it, and at
+        // coordinates inside W_BOX_W/W_INK_H so every arrangement's fit keeps it
+        // on screen instead of letting it hang over the ring or capsule stroke.
+        val generation = wifiBadgeDigit(TrioState.sWifiStandard)
+        if (generation != 0) {
+            val size = TrioGeometry.WIFI_BADGE_TEXT_SIZE
             TEXT.color = fg
             TEXT.textAlign = Paint.Align.CENTER
-            TEXT.textSize = 20f
-            val text = standard.toString()
-            c.drawText(text, 80f, inkCentredBaseline(text, 20f, 62f), TEXT)
+            TEXT.textSize = size
+            val text = generation.toString()
+            c.drawText(
+                text,
+                TrioGeometry.WIFI_BADGE_CX,
+                inkCentredBaseline(text, size, TrioGeometry.WIFI_BADGE_CY),
+                TEXT,
+            )
         }
+    }
+
+    /**
+     * The digit a Wi-Fi generation badge shows, or 0 for none.
+     *
+     * Wi-Fi 7 is reported as 11BE, whose raw value is 8; matching the raw value
+     * against the marketing number was why the "7" never appeared. 11AD's 7 is
+     * folded in because some ROMs answer it for an 11be link.
+     */
+    private fun wifiBadgeDigit(standard: Int): Int = when (standard) {
+        WIFI_STANDARD_11AX -> 6
+        WIFI_STANDARD_11AD, WIFI_STANDARD_11BE -> 7
+        else -> 0
     }
 
     /**
@@ -3435,7 +3490,7 @@ object TrioRenderer {
         if (part == Prefs.PART_WIFI) {
             val scale = min(
                 height * 0.78f / TrioGeometry.W_INK_H,
-                width * 0.78f / TrioGeometry.W_INK_W,
+                width * 0.78f / TrioGeometry.W_BOX_W,
             ) * a.wifiScaleFactor()
             c.withTranslation(width / 2f, height / 2f) {
                 c.scale(scale, scale)

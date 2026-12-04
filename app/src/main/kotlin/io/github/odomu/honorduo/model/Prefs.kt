@@ -284,8 +284,11 @@ object Prefs {
     /** 绘制组件碰撞盒（调试）；关 = 不画。 */
     const val KEY_SHOW_COLLISION_BOX = "show_collision_box"
 
-    /** 关于页冲突提示：检测到其他状态栏类模块时告警；关 = 不提示。 */
+    /** 关于页冲突提示：检测到其他作用于「系统界面」的模块时告警；关 = 不提示。 */
     const val KEY_CONFLICT_WARNING = "conflict_warning"
+
+    /** 已点过「不再提示」的冲突模块包名，换行分隔；只影响设置页展示，不推送给框架。 */
+    const val KEY_CONFLICT_DISMISSED = "conflict_dismissed"
 
     /**
      * The ring layout: an ordered list of pieces per zone, as one string.
@@ -723,6 +726,13 @@ object Prefs {
     const val KEY_COLOR_CHARGING_ON_LIGHT = "color_charging_on_light"
     const val KEY_COLOR_LOW_ON_DARK = "color_low_on_dark"
     const val KEY_COLOR_LOW_ON_LIGHT = "color_low_on_light"
+    // 正常电量颜色：0 表示「跟随系统前景色」。存 0 而不是一个真实颜色，是因为
+    // 旧配置里没有这个键，回落到 0 才能保持升级前的视觉——一落到固定色就会
+    // 把所有人的状态栏染成同一个颜色。
+    const val KEY_COLOR_NORMAL_ON_DARK = "color_normal_on_dark"
+    const val KEY_COLOR_NORMAL_ON_LIGHT = "color_normal_on_light"
+    const val DEF_COLOR_NORMAL_ON_DARK = 0
+    const val DEF_COLOR_NORMAL_ON_LIGHT = 0
     const val KEY_TEMP_THRESHOLD = "temp_threshold"
     const val DEF_TEMP_THRESHOLD = 40
     const val MIN_TEMP_THRESHOLD = 30
@@ -736,6 +746,29 @@ object Prefs {
 
     /** 低于该电量显示危险颜色；不得高于 [KEY_LOW_THRESHOLD]。 */
     const val KEY_CRITICAL_THRESHOLD = "critical_threshold"
+
+    /**
+     * 充电颜色阈值：充电中且电量不超过该值才显示充电颜色，0..100。
+     *
+     * 默认 100 ＝ 充电时始终显示（充电颜色压过其它颜色，是历史行为）。
+     * 调低之后，充到阈值以上就回到正常电量的分档配色。
+     */
+    const val KEY_CHARGING_THRESHOLD = "charging_threshold"
+    const val DEF_CHARGING_THRESHOLD = 100
+
+    /**
+     * 正常电量阈值：低电量以上、不超过该值的电量显示正常电量颜色，0..100。
+     * 默认 100 ＝ 低电量以上全部用它；配了颜色才看得出分档。
+     */
+    const val KEY_NORMAL_THRESHOLD = "normal_threshold"
+    const val DEF_NORMAL_THRESHOLD = 100
+
+    /**
+     * 首次使用说明弹窗的「不再提示」。只存在设置 App 本地，不进 [TrioSettings]、
+     * 不镜像到框架：这是界面状态， hooked 进程不读它。
+     */
+    const val KEY_WELCOME_NEVER = "welcome_never"
+    const val DEF_WELCOME_NEVER = false
 
     const val KEY_RING_STROKE = "ring_stroke"
     const val KEY_ARC_STROKE = "arc_stroke"
@@ -1663,10 +1696,14 @@ object Prefs {
 
     const val MIN_PERF_LINE_GAP = 0
     const val MAX_PERF_LINE_GAP = 12
-    const val MIN_LOW_THRESHOLD = 5
-    const val MAX_LOW_THRESHOLD = 50
-    const val MIN_CRITICAL_THRESHOLD = 1
-    const val MAX_CRITICAL_THRESHOLD = 50
+    const val MIN_LOW_THRESHOLD = 0
+    const val MAX_LOW_THRESHOLD = 100
+    const val MIN_CRITICAL_THRESHOLD = 0
+    const val MAX_CRITICAL_THRESHOLD = 100
+
+    /** 0..100，四个电量分档（正常/低电/危险/充电）的阈值共用这个范围。 */
+    const val MIN_BATTERY_THRESHOLD = 0
+    const val MAX_BATTERY_THRESHOLD = 100
 
     const val MIN_MOBILE_TYPE_MODE = MOBILE_TYPE_OFF
     const val MAX_MOBILE_TYPE_MODE = MOBILE_TYPE_OUT_RING

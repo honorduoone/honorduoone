@@ -292,7 +292,13 @@ internal class TrioState(val host: View) {
         @JvmField
         var sWifiLevel5 = -1
 
-        /** The link's Wi-Fi generation (`WifiInfo.getWifiStandard`), or 0 when unknown. */
+        /**
+         * The link's raw `WifiInfo.getWifiStandard`, or 0 when unknown.
+         *
+         * These are 802.11 values, not marketing generations: 11AX is 6, 11AC is
+         * 5 and 11BE (Wi-Fi 7) is 8 on API 33+. The renderer maps them to the
+         * digit its badge shows.
+         */
         @Volatile
         @JvmField
         var sWifiStandard = 0
@@ -1442,6 +1448,10 @@ internal class TrioState(val host: View) {
             if (name.contains("roam")) return null
             return when {
                 name.contains("_5ga") -> "5GA"
+                // 有的 ROM 用下划线把 5G 与 A 分开写（_5g_a），必须排在 _5g 之前，
+                // 否则会被后面的 _5g 分支截走显示成 5G。
+                name.contains("_5g_a_plus") || name.contains("_5gaplus") -> "5GA+"
+                name.contains("_5g_a") -> "5GA"
                 name.contains("_5point5g") -> "5.5G"
                 name.contains("_4point5g") -> "4.5G"
                 name.contains("_5g_plus") || name.contains("_5gplus") -> "5G+"

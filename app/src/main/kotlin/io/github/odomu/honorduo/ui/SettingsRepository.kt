@@ -407,6 +407,8 @@ class SettingsRepository(context: Context) {
     /** Restores every role colour, the clock's three included, to its default. */
     fun resetRoleColors() {
         preferences().edit(commit = true) {
+            putInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, Prefs.DEF_COLOR_NORMAL_ON_DARK)
+            putInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, Prefs.DEF_COLOR_NORMAL_ON_LIGHT)
             putInt(Prefs.KEY_COLOR_CRITICAL_ON_DARK, Prefs.DEF_COLOR_CRITICAL_ON_DARK)
             putInt(Prefs.KEY_COLOR_CRITICAL_ON_LIGHT, Prefs.DEF_COLOR_CRITICAL_ON_LIGHT)
             putInt(Prefs.KEY_COLOR_CHARGING_ON_DARK, Prefs.DEF_COLOR_CHARGING_ON_DARK)
@@ -423,6 +425,8 @@ class SettingsRepository(context: Context) {
             putInt(Prefs.KEY_COLOR_CLOCK_LUNAR_ON_LIGHT, Prefs.DEF_COLOR_CLOCK)
         }
         push { prefs ->
+            prefs.putInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, Prefs.DEF_COLOR_NORMAL_ON_DARK)
+            prefs.putInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, Prefs.DEF_COLOR_NORMAL_ON_LIGHT)
             prefs.putInt(Prefs.KEY_COLOR_CRITICAL_ON_DARK, Prefs.DEF_COLOR_CRITICAL_ON_DARK)
             prefs.putInt(Prefs.KEY_COLOR_CRITICAL_ON_LIGHT, Prefs.DEF_COLOR_CRITICAL_ON_LIGHT)
             prefs.putInt(Prefs.KEY_COLOR_CHARGING_ON_DARK, Prefs.DEF_COLOR_CHARGING_ON_DARK)
@@ -462,6 +466,28 @@ class SettingsRepository(context: Context) {
         Prefs.KEY_CRITICAL_THRESHOLD,
         Prefs.clamp(value, Prefs.MIN_CRITICAL_THRESHOLD, Prefs.MAX_CRITICAL_THRESHOLD)
     )
+
+    /** 充电中且电量不超过该值才显示充电颜色；默认 100 ＝ 充电时始终显示。 */
+    fun setChargingThreshold(value: Int) = writeInt(
+        Prefs.KEY_CHARGING_THRESHOLD,
+        Prefs.clamp(value, Prefs.MIN_BATTERY_THRESHOLD, Prefs.MAX_BATTERY_THRESHOLD)
+    )
+
+    /** 低电量以上、不超过该值的电量显示正常电量颜色；默认 100 ＝ 其余电量都用它。 */
+    fun setNormalThreshold(value: Int) = writeInt(
+        Prefs.KEY_NORMAL_THRESHOLD,
+        Prefs.clamp(value, Prefs.MIN_BATTERY_THRESHOLD, Prefs.MAX_BATTERY_THRESHOLD)
+    )
+
+    fun setColorNormalOnDark(argb: Int) = writeInt(Prefs.KEY_COLOR_NORMAL_ON_DARK, argb)
+    fun setColorNormalOnLight(argb: Int) = writeInt(Prefs.KEY_COLOR_NORMAL_ON_LIGHT, argb)
+
+    /** 首次使用说明弹窗的「不再提示」；只在本进程的偏好里，不镜像到框架。 */
+    fun welcomeNever(): Boolean =
+        preferences().getBoolean(Prefs.KEY_WELCOME_NEVER, Prefs.DEF_WELCOME_NEVER)
+
+    fun setWelcomeNever(value: Boolean) =
+        preferences().edit(commit = true) { putBoolean(Prefs.KEY_WELCOME_NEVER, value) }
 
     fun setTempThreshold(value: Int) = writeInt(
         Prefs.KEY_TEMP_THRESHOLD,

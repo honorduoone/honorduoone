@@ -243,14 +243,21 @@ object TrioGeometry {
     /** 环两侧 Wi-Fi 内弧与环外沿之间的间隔。 */
     const val FLANK_WIFI_GAP = 4f
 
-    /** 环两侧两条 Wi-Fi 弧之间的间隔。 */
-    const val FLANK_WIFI_ARC_GAP = 4f
+    /** 环侧 Wi-Fi 相邻两道弧之间的间隔。 */
+    const val FLANK_WIFI_ARC_GAP = 3f
 
-    /** 两侧 Wi-Fi 弧的线宽与环实际线宽的比例。 */
-    const val FLANK_WIFI_STROKE_RATIO = 0.85f
+    /**
+     * 两侧 Wi-Fi 弧的线宽与环实际线宽的比例。
+     *
+     * 侧边 Wi-Fi 画三道弧（「WiFi 也是三行」）：弧多了就得一道比一道细，否则外弧
+     * 会伸出环墨盒一大截、向宿主多申请一截宽度。0.60 让三道弧的外沿几乎不超出
+     * 原来两道弧（0.85 比例）的外沿，占位不变。
+     */
+    const val FLANK_WIFI_STROKE_RATIO = 0.60f
 
-    /** 两侧 Wi-Fi 内弧、外弧各画多宽（角度）。 */
+    /** 侧边三道 Wi-Fi 弧各画多宽（角度）：由内向外递增，外侧留出完整的扇面。 */
     const val FLANK_WIFI_SWEEP_INNER = 46f
+    const val FLANK_WIFI_SWEEP_MIDDLE = 58f
     const val FLANK_WIFI_SWEEP_OUTER = 70f
 
     /**
@@ -738,6 +745,28 @@ object TrioGeometry {
      * comes from the dot rows rather than from the group itself.
      */
     const val W_INK_CY = 57.2f
+
+    /**
+     * The box the Wi-Fi group is laid out in: the arcs' ink plus the column the
+     * generation badge sits in.
+     *
+     * Every arrangement fits the group to this width rather than to [W_INK_W], so
+     * a "6"/"7" has room at the lower right instead of hanging over the ring's
+     * stroke or the capsule's outline. The arcs themselves keep their coordinates;
+     * only the space reserved around them grows.
+     */
+    const val W_BOX_W = 56f
+
+    /**
+     * The Wi-Fi 6/7 generation badge, centred at the lower right of [W_BOX_W].
+     *
+     * Placed clear of both the middle arc's end cap and the outer arc's foot, and
+     * inside [W_INK_H] - the digit is drawn in the same colour as the arcs, so it
+     * must read as its own mark rather than merge into theirs.
+     */
+    const val WIFI_BADGE_CX = 82f
+    const val WIFI_BADGE_CY = 68f
+    const val WIFI_BADGE_TEXT_SIZE = 20f
 
     /** The bolt's ink extremes, from `buildBolt`'s own coordinates. */
     const val BOLT_INK_H = 19.9f
@@ -1687,8 +1716,9 @@ object TrioGeometry {
     @JvmStatic
     fun capPieceReach(part: Int, level: Int, type: String, stroke: Float, roomH: Float): Float {
         return when (part) {
-            // The arcs are drawn at capWifiScale about their own centre.
-            Prefs.PART_WIFI -> W_INK_W * capWifiScale(stroke) * 0.5f
+            // The arcs plus the generation badge are drawn at capWifiScale about
+            // their own centre; the opening must hold the badge column too.
+            Prefs.PART_WIFI -> W_BOX_W * capWifiScale(stroke) * 0.5f
             // The bolt path is 12.5 units wide against its 19.9 of height; the reach is
             // half of that, scaled the way the bolt itself is.
             Prefs.PART_BOLT -> 6.25f * capBoltScale(stroke)
@@ -1853,7 +1883,7 @@ object TrioGeometry {
     fun capRightIconCx(stroke: Float, part: Int): Float {
         val edge = capTextRight(stroke)
         val half = when (part) {
-            Prefs.PART_WIFI -> W_INK_W * capWifiScale(stroke) * 0.5f
+            Prefs.PART_WIFI -> W_BOX_W * capWifiScale(stroke) * 0.5f
             Prefs.PART_BOLT -> 6.25f * capBoltScale(stroke)
             else -> 0f
         }
@@ -1878,17 +1908,26 @@ object TrioGeometry {
     @JvmStatic
     fun flankWifiStroke(ringStroke: Float): Float = ringStroke * FLANK_WIFI_STROKE_RATIO
 
-    /** 侧边内弧的半径：环外沿 + 间隔 + 弧宽一半，从环心量起。 */
+    /** 侧边最内一道弧的半径：环外沿 + 间隔 + 弧宽一半，从环心量起。 */
     @JvmStatic
     fun flankWifiInnerR(ringStroke: Float, baseR: Float): Float {
         val wifiStroke = flankWifiStroke(ringStroke)
         return baseR + ringStroke * 0.5f + FLANK_WIFI_GAP + wifiStroke * 0.5f
     }
 
-    /** 侧边外弧的半径：内弧再加一道弧宽和弧间距。 */
+    /**
+     * 侧边第 [index] 道 Wi-Fi 弧（0 起）的半径，从环心量起。
+     *
+     * 三道弧等距外扩；[index] 取 0..2。
+     */
+    @JvmStatic
+    fun flankWifiArcR(ringStroke: Float, baseR: Float, index: Int): Float =
+        flankWifiInnerR(ringStroke, baseR) + index * (flankWifiStroke(ringStroke) + FLANK_WIFI_ARC_GAP)
+
+    /** 侧边最外一道弧的半径；墨盒申请与裁剪都按它算。 */
     @JvmStatic
     fun flankWifiOuterR(ringStroke: Float, baseR: Float): Float =
-        flankWifiInnerR(ringStroke, baseR) + flankWifiStroke(ringStroke) + FLANK_WIFI_ARC_GAP
+        flankWifiArcR(ringStroke, baseR, 2)
 
     /**
      * 侧边 Wi-Fi 弧伸出环墨盒多远，设计单位。

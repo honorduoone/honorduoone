@@ -259,6 +259,7 @@
 
     <string name="color_role_title">State colors</string>
 
+    <string name="color_normal_title">Normal battery color</string>
     <string name="color_low_title">Low battery color</string>
     <string name="color_charging_title">Charging color</string>
     <string name="color_critical_title">Critical battery color</string>
@@ -278,9 +279,13 @@
     <string name="confirm">Confirm</string>
 
     <string name="low_threshold_title">Low battery threshold</string>
-    <string name="low_threshold_summary" formatted="false">The default is 20% and the slider covers 5–50%.</string>
+    <string name="low_threshold_summary" formatted="false">The default is 20% and the slider covers 0–100%; the low color applies at or below it.</string>
     <string name="critical_threshold_title">Critical battery threshold</string>
-    <string name="critical_threshold_summary" formatted="false">The default is 20% and it never exceeds the low battery threshold; below it the critical colour is used.</string>
+    <string name="critical_threshold_summary" formatted="false">The default is 20%, range 0–100%, capped by the low battery threshold; below it the critical color is used.</string>
+    <string name="charging_threshold_title">Charging color threshold</string>
+    <string name="charging_threshold_summary" formatted="false">Default 100%, range 0–100%; while plugged in, the charging color applies up to this level, past it the banded colors take over.</string>
+    <string name="normal_threshold_title">Normal battery threshold</string>
+    <string name="normal_threshold_summary" formatted="false">Default 100%, range 0–100%; above the low band and up to this level the normal battery color is used.</string>
 
     <string name="stroke_title">Ring stroke</string>
     <string name="stroke_summary">The default is 14dp and the slider covers 4–16dp.</string>
@@ -538,9 +543,23 @@
     <string name="show_collision_box_summary">Draws the rectangle the module claims in magenta, to check the dynamic-island avoidance decision; debugging only.</string>
     <string name="group_conflict">Module conflicts</string>
     <string name="conflict_title">Conflict warning</string>
-    <string name="conflict_summary">Warns on the About page when other status-bar modules are installed, so only one module edits the same bar.</string>
-    <string name="conflict_none">No competing status-bar module is installed.</string>
-    <string name="conflict_found">Installed: %1$s. Keep only one module scoped to System UI in LSPosed, or the icons will flicker and styles will overwrite each other.</string>
+    <string name="conflict_summary">Reads LSPosed\'s module list and scopes, listing every other module scoped to System UI so two modules do not edit the same status bar.</string>
+    <string name="conflict_scope_hint">These modules are scoped to System UI in LSPosed and may overwrite this module\'s changes.</string>
+    <string name="conflict_none">No other LSPosed module is scoped to System UI.</string>
+    <string name="conflict_refresh">Refresh</string>
+    <string name="conflict_scanning">Reading LSPosed modules and scopes…</string>
+    <string name="conflict_scan_failed">Could not read the LSPosed configuration (%1$s). Make sure root access is granted and try again.</string>
+    <string name="conflict_all_dismissed">All remaining modules are dismissed.</string>
+    <string name="conflict_dismiss">Don\'t show</string>
+    <string name="conflict_restore">Restore dismissed (%1$d)</string>
+
+    <string name="group_usage">Getting started</string>
+    <string name="usage_title">Getting-started guide</string>
+    <string name="usage_summary">Reopen the first-run dialog with the setup steps.</string>
+    <string name="welcome_title">Welcome to Honor Duo One</string>
+    <string name="welcome_steps" formatted="false">1. Enable this module in LSPosed and tick the scope (System UI is required; the scope restart needs root to take effect).\n2. If the status bar does not change, go back to LSPosed, confirm the module is enabled and the scope is ticked, then restart the scope.\n3. Come back here to tune each setting; the About page\'s Backup &amp; restore has a one-tap setup - tap "Import the author\'s preset" to apply the recommended configuration.</string>
+    <string name="welcome_never">Don\'t show again</string>
+    <string name="welcome_once">Close once</string>
 
     <string name="group_launcher_icon">Launcher icon</string>
     <string name="group_diagnostics">Diagnostics</string>

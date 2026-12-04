@@ -83,10 +83,10 @@ android {
         // 1.1.22（178）：搜索同时匹配中英文文案（中文界面可搜 battery，英文界面可搜电量）。
         // 1.1.23（179）：搜索补齐全部滑杆、颜色项、排布页开关与关于页条目。
         // 1.1.24（180）：关于页备份区新增「导入作者自用配置」，配置内置在 assets。
-        // 对外发布取 1.1.15（175）：176–180 只在本地构建过，没有发布过；号码回落到
-        // 174 之后的下一个正式号，避免与已发布的 1.1.14（174）之间出现空档。
-        versionCode = tagVersionCode ?: 175
-        versionName = tagVersionName ?: "1.1.15"
+        // 对外发布取 1.1.16（177）：175 之后累积的模块冲突检测、电量四档阈值、
+        // WiFi 6/7 显示修复统一发这一版；176–180 的号码此前只用于本地构建。
+        versionCode = tagVersionCode ?: 177
+        versionName = tagVersionName ?: "1.1.16"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

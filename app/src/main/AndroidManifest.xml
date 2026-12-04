@@ -25,6 +25,15 @@
          apply. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:ignore="RequestInstallPackagesPolicy" />
 
+    <!-- The conflict check on the About page reads LSPosed's module list and then
+         resolves each module package to its app label. From Android 11 on that
+         lookup is filtered by package visibility, so the app needs to see the
+         whole installed-app list; this is a normal permission, granted at
+         install, and the app is sideloaded rather than distributed through Play. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <!-- miuix-blur declares android:minSdkVersion="33" because its effects need
          RuntimeShader. We keep 29: every effect in the library is gated on
          isRuntimeShaderSupported() at runtime and silently falls back to plain

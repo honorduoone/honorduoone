@@ -145,12 +145,15 @@ internal object WifiPresence {
 
             val next = network != null && network.isConnected
             publish(next)
+            // One link snapshot for every reading below: a second getConnectionInfo
+            // call could answer from a different frame, leaving the level and the
+            // generation badge describing two different links.
+            val info = if (next) runCatching { wifi.connectionInfo }.getOrNull() else null
             TrioState.sWifiLevel = if (!next) {
                 -1
             } else {
                 // A hidden native icon may not rebind after a reconnect, so the
                 // level is taken from the link itself here.
-                val info = wifi.connectionInfo
                 if (info != null && info.rssi > -127) {
                     WifiManager.calculateSignalLevel(info.rssi, WIFI_LEVELS)
                 } else {
@@ -160,22 +163,27 @@ internal object WifiPresence {
             // The five-tier scale the glyph draws, from the same RSSI. Six buckets
             // give 0..5, and 0 (no signal at all) folds into the level the icon
             // chain already reports as absent.
+            //
+            // networkId is deliberately not checked: some ROMs report it as -1 to a
+            // non-system caller even while connected, which used to leave this
+            // reading - and the badge that was gated on it - stuck. A usable RSSI
+            // is enough to know the link answered.
             TrioState.sWifiLevel5 = if (!next) {
                 -1
             } else {
-                val info = wifi.connectionInfo
-                if (info != null && info.networkId != -1 && info.rssi in -126..-1) {
+                if (info != null && info.rssi in -126..-1) {
                     (WifiManager.calculateSignalLevel(info.rssi, WIFI_TIERS) + 1).coerceIn(1, 5)
                 } else {
                     TrioState.sWifiLevel5
                 }
             }
             // Wi-Fi generation badge: getWifiStandard needs API 30, and anything
-            // unreadable is 0 - "no badge" - rather than a crash.
-            TrioState.sWifiStandard = if (TrioState.sWifiLevel5 > 0 &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-            ) {
-                runCatching { wifi.connectionInfo?.wifiStandard ?: 0 }.getOrDefault(0)
+            // unreadable is 0 - "no badge" - rather than a crash. It is read from
+            // the link itself rather than from the five-tier reading above: the
+            // generation is the link's own answer and survives an RSSI the ROM
+            // redacts, so the badge must not depend on a level having been derived.
+            TrioState.sWifiStandard = if (next && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { info?.wifiStandard ?: 0 }.getOrDefault(0)
             } else {
                 0
             }

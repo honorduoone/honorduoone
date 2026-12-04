@@ -306,6 +306,7 @@
 
     <string name="color_role_title">状态颜色</string>
 
+    <string name="color_normal_title">正常电量颜色</string>
     <string name="color_low_title">低电量颜色</string>
     <string name="color_charging_title">充电颜色</string>
     <string name="color_critical_title">危险电量颜色</string>
@@ -325,9 +326,13 @@
     <string name="confirm">确认</string>
 
     <string name="low_threshold_title">低电量阈值</string>
-    <string name="low_threshold_summary" formatted="false">默认 20%，可调 5–50%。</string>
+    <string name="low_threshold_summary" formatted="false">默认 20%，可调 0–100%；电量不超过该值显示低电量颜色。</string>
     <string name="critical_threshold_title">危险电量阈值</string>
-    <string name="critical_threshold_summary" formatted="false">默认 20%，最高与低电量阈值相同；低于该电量显示危险颜色。</string>
+    <string name="critical_threshold_summary" formatted="false">默认 20%，可调 0–100%，最高与低电量阈值相同；低于该电量显示危险颜色。</string>
+    <string name="charging_threshold_title">充电颜色阈值</string>
+    <string name="charging_threshold_summary" formatted="false">默认 100%，可调 0–100%；充电中且电量不超过该值时显示充电颜色，充过这条线回到分档配色。</string>
+    <string name="normal_threshold_title">正常电量阈值</string>
+    <string name="normal_threshold_summary" formatted="false">默认 100%，可调 0–100%；低电量以上、不超过该值的电量显示正常电量颜色。</string>
 
     <string name="stroke_title">环线粗细</string>
     <string name="stroke_summary">默认 14dp，可调 4–16dp。</string>
@@ -536,9 +541,23 @@
     <string name="show_collision_box_summary">用洋红方框标出模块占用的矩形，用来核对灵动胶囊展开时的让位判定；仅调试用。</string>
     <string name="group_conflict">模块冲突</string>
     <string name="conflict_title">冲突提示</string>
-    <string name="conflict_summary">在关于页提示是否装了其它状态栏类模块，避免多个模块同时改同一条状态栏。</string>
-    <string name="conflict_none">未检测到已安装的同类状态栏模块。</string>
-    <string name="conflict_found">检测到已安装：%1$s。请在 LSPosed 中只保留一个模块作用于「系统界面」，否则会出现图标闪烁或样式互相覆盖。</string>
+    <string name="conflict_summary">读取 LSPosed 的模块列表与作用域，列出所有勾选了「系统界面」的其它模块，避免多个模块同时改同一条状态栏。</string>
+    <string name="conflict_scope_hint">以下模块在 LSPosed 中勾选了「系统界面」作用域，可能与本模块互相覆盖。</string>
+    <string name="conflict_none">没有检测到其它勾选了「系统界面」作用域的 LSPosed 模块。</string>
+    <string name="conflict_refresh">刷新</string>
+    <string name="conflict_scanning">正在读取 LSPosed 模块与作用域…</string>
+    <string name="conflict_scan_failed">读取 LSPosed 配置失败（%1$s）。请确认已授予 root 权限后重试。</string>
+    <string name="conflict_all_dismissed">其余模块都已设为不再提示。</string>
+    <string name="conflict_dismiss">不再提示</string>
+    <string name="conflict_restore">恢复已忽略（%1$d）</string>
+
+    <string name="group_usage">使用说明</string>
+    <string name="usage_title">使用说明</string>
+    <string name="usage_summary">查看首次使用弹窗里的操作步骤。</string>
+    <string name="welcome_title">欢迎使用 Honor Duo One</string>
+    <string name="welcome_steps" formatted="false">1. 在 LSPosed 中启用本模块，并勾选作用域（系统界面必选；作用域需要 root 权限重启后生效）。\n2. 状态栏不生效时，先回到 LSPosed 确认模块已启用、作用域已勾选，再重启作用域。\n3. 回到本软件按需调整各项设置；「关于」页的「备份与恢复」里有一键配置，点「导入作者自用配置」即可套用推荐设置。</string>
+    <string name="welcome_never">不再提示</string>
+    <string name="welcome_once">仅关闭一次</string>
 
     <string name="group_launcher_icon">桌面图标</string>
     <string name="group_diagnostics">诊断</string>
