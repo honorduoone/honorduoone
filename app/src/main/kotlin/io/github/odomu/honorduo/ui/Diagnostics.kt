@@ -110,6 +110,9 @@ internal class ModuleDiagnostics(
         running.filter { it.processName != SYSTEMUI }.forEach {
             framework += DiagRow(it.processName, "PID ${it.pid} · ${it.state} · v${it.loadedVersionCode}")
         }
+        snapshot[HookReport.KEY_SIGNAL]?.takeIf { it.isNotBlank() }?.let {
+            framework += DiagRow(str(R.string.diag_label_signal), it)
+        }
 
         return DiagnosticsData(
             device = device,

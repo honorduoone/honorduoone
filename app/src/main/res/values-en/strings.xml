@@ -595,6 +595,7 @@
     <string name="diag_label_scope">Scope</string>
     <string name="diag_label_scope_systemui">SystemUI scope</string>
     <string name="diag_label_targets">SystemUI process</string>
+    <string name="diag_label_signal">Signal diagnostics</string>
     <string name="diag_scope_yes">selected</string>
     <string name="diag_scope_no">not selected</string>
     <string name="diag_target_loaded">Loaded (PID %1$s, module %2$s)</string>

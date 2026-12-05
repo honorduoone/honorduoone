@@ -593,6 +593,7 @@
     <string name="diag_label_scope">作用域</string>
     <string name="diag_label_scope_systemui">SystemUI 作用域</string>
     <string name="diag_label_targets">SystemUI 进程</string>
+    <string name="diag_label_signal">信号诊断</string>
     <string name="diag_scope_yes">已勾选</string>
     <string name="diag_scope_no">未勾选</string>
     <string name="diag_target_loaded">已加载（PID %1$s，模块 %2$s）</string>

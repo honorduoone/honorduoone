@@ -421,18 +421,19 @@ internal object StatusBarRowManager {
             TrioState.slotPresent(0) -> 0
             else -> dataSlot
         }
-        // 停用排不显示网络制式：留空，也不借用兜底的制式。
-        signal.type = if (TrioState.slotDisabled(firstSlot)) {
-            null
-        } else {
-            row.state.slotTypes[firstSlot].ifEmpty { fallback }
+        // 停用排不显示网络制式：留空，也不借用兜底的制式。飞行模式/无服务时
+        // 两排都显示 X（行内信号条与独立制式标签走同一套状态）。
+        val offline = TrioState.mobileOffline()
+        signal.type = when {
+            offline -> "X"
+            TrioState.slotDisabled(firstSlot) -> null
+            else -> row.state.slotTypes[firstSlot].ifEmpty { fallback }
         }
-        signal.type2 = if (a.dataSimOnly || !dual) {
-            null
-        } else if (TrioState.slotDisabled(1)) {
-            null
-        } else {
-            row.state.slotTypes[1].ifEmpty { fallback }
+        signal.type2 = when {
+            offline -> if (a.dataSimOnly || !dual) null else "X"
+            a.dataSimOnly || !dual -> null
+            TrioState.slotDisabled(1) -> null
+            else -> row.state.slotTypes[1].ifEmpty { fallback }
         }
         signal.bars = max(0, reading[0])
         signal.dots = reading[1]
@@ -662,7 +663,13 @@ internal object StatusBarRowManager {
         }
         applyTypeface(label, a.typeWeight)
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX, (a.outTypeSize * density).roundToInt().toFloat())
-        label.setTextColor(row.state.foreground())
+        label.setTextColor(
+            if (text == "X" && TrioState.mobileOffline()) {
+                TrioState.OFFLINE_INK
+            } else {
+                row.state.foreground()
+            },
+        )
         size(
             label, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             a.outTypeMarginRight, a.outTypeMarginLeft, density,
@@ -1093,7 +1100,14 @@ internal object StatusBarRowManager {
             row.signal?.invalidate()
             row.perf?.setTextColor(fg)
             row.fps?.setTextColor(fg)
-            row.type?.setTextColor(fg)
+            val typeText = row.type?.text?.toString()
+            row.type?.setTextColor(
+                if (typeText == "X" && TrioState.mobileOffline()) {
+                    TrioState.OFFLINE_INK
+                } else {
+                    fg
+                },
+            )
             row.row.invalidate()
         }
     }

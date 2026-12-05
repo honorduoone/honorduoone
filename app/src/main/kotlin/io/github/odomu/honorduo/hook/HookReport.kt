@@ -47,6 +47,7 @@ internal object HookReport {
     const val KEY_HOOKS = "hooks"
     const val KEY_STACKED = "stacked"
     const val KEY_LOGS = "logs"
+    const val KEY_SIGNAL = "signal"
 
     /** hook 行内的分隔符；类名/方法名里不会出现制表符。 */
     const val SEP = "\t"
@@ -62,6 +63,9 @@ internal object HookReport {
     private val hooks = ArrayList<String>()
     private val stacked = ArrayList<String>()
     private val logs = ArrayDeque<String>()
+
+    /** 最近一次信号采样的现场，单独一行给诊断页看。 */
+    private var signalLine: String? = null
 
     private var lastFlushAt = 0L
     private var flushQueued = false
@@ -134,6 +138,13 @@ internal object HookReport {
         synchronized(lock) { stacked.add(line) }
     }
 
+    /** 记录最近一次信号采样：订阅号、每槽原始 level、是否离线。 */
+    fun setSignal(line: String) {
+        if (module == null) return
+        synchronized(lock) { signalLine = line }
+        maybeFlush()
+    }
+
     /** 日志环形缓冲。传入的文本已经是最终一行，不再附加时间。 */
     fun appendLog(message: String) {
         if (module == null) return
@@ -194,6 +205,7 @@ internal object HookReport {
                 putString(KEY_HOOKS, hookLines)
                 putString(KEY_STACKED, stackedLines)
                 putString(KEY_LOGS, logLines)
+                putString(KEY_SIGNAL, signalLine.orEmpty())
             }.commit()
         }
     }

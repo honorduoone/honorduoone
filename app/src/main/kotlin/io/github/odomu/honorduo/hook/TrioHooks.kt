@@ -110,7 +110,7 @@ internal object TrioHooks {
         FpsTicker.onConfigChanged()
         BatteryPresence.onConfigChanged()
         TrioState.ensureDataActivitySampler()
-        TrioState.ensureSimSampler()
+        TrioState.ensureTelephonyListeners()
     }
 
     fun ensureScreenStateTracker(context: Context) {
@@ -136,10 +136,12 @@ internal object TrioHooks {
         BarClockManager.onScreenStateChanged(screenOn)
         if (screenOn) {
             TrioState.ensureDataActivitySampler()
-            // 熄屏时卡状态采样停摆，亮屏立刻恢复并读一次。
-            TrioState.ensureSimSampler()
+            // 亮屏才注册电话回调并读一次；熄屏撤销，避免无谓的基带唤醒。
+            TrioState.ensureTelephonyListeners()
             invalidateHosts()
             StatusBarIconManager.applyIconVisibility()
+        } else {
+            TrioState.onScreenHidden()
         }
     }
 

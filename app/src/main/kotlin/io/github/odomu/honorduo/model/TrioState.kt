@@ -23,20 +23,25 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.telephony.PhoneStateListener
+import android.telephony.ServiceState
+import android.telephony.SignalStrength
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.view.View
 import androidx.core.content.ContextCompat
 import io.github.odomu.honorduo.hook.BatteryPresence
 import io.github.odomu.honorduo.hook.ClockTicker
 import io.github.odomu.honorduo.hook.FpsTicker
+import io.github.odomu.honorduo.hook.HookReport
 import io.github.odomu.honorduo.hook.Refl
 import io.github.odomu.honorduo.hook.ScreenStateTracker
 import io.github.odomu.honorduo.hook.TrioHooks
 import io.github.odomu.honorduo.hook.WifiPresence
 import io.github.odomu.honorduo.hook.WeatherManager
-import io.github.odomu.honorduo.model.TrioState.Companion.SIMS_INTERVAL_MS
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
@@ -187,11 +192,14 @@ internal class TrioState(val host: View) {
         wifiPresent = sWifiPresent
         // 制式以电话读数（含关 5G 后的全局降级）为准。图标名会把「5G 可用」
         // 直接报成 5G，关掉 5G 后也不回落——之前一直显示 5G 的真正原因。
-        // 只有该卡没有任何电话读数时才退回图标名。
+        // 只有该卡没有任何电话读数时才退回图标名。飞行模式/无服务时无论旧读数
+        // 是什么都显示 X，避免把上一秒的 5G 留在状态栏里。
         val radioType = sSlotTypes.getOrNull(if (sDataSlot in 0 until SIM_SLOTS) sDataSlot else 0)
             ?.takeIf { it.isNotEmpty() }
             ?: sSlotTypes.firstOrNull { it.isNotEmpty() }
-        mobileType = radioType ?: sMobileType
+        mobileType = if (sMobileOffline) "X" else (radioType ?: sMobileType)
+        // 无服务时两排信号都只画轨道色：不是把读数删掉，而是明确「没有信号」。
+        if (sMobileOffline) mobileLevel = 0
         morphFraction = TrioConfig.appearance().morphLive
             .let { if (it) sMorphFraction else 0f }
         val types = sSlotTypes
@@ -213,6 +221,11 @@ internal class TrioState(val host: View) {
             }
         }
         sims = (if (slots[0] >= 0) 1 else 0) + (if (slots[1] >= 0) 1 else 0)
+        if (sMobileOffline) {
+            for (i in 0 until SIM_SLOTS) {
+                if (sSlotPresent.getOrNull(i) == true) slotLevels[i] = 0
+            }
+        }
 
         // Single row, no answer from the icon chain: the row still means "the SIM
         // that carries data", and the sampler resolved exactly which one that is.
@@ -363,6 +376,24 @@ internal class TrioState(val host: View) {
         @Volatile
         @JvmField
         var sMobileType = ""
+
+        /** 红色 X 的取色；见 [sMobileOffline]。 */
+        @JvmField
+        val OFFLINE_INK = 0xFFFF3B30.toInt()
+
+        /**
+         * 飞行模式或移动网络确实无服务。
+         *
+         * 由飞行模式广播、ConnectivityManager 网络回调、电话服务状态回调和 2 秒
+         * 采样共同刷新。只看制式字符串无法区分「5G 图标还没更新」和「真的没网」，
+         * 所以这里以系统服务状态为准。
+         */
+        @Volatile
+        @JvmField
+        var sMobileOffline = false
+
+        @JvmStatic
+        fun mobileOffline(): Boolean = sMobileOffline
 
         /**
          * Per-card types by slot.
@@ -577,7 +608,6 @@ internal class TrioState(val host: View) {
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val DEFAULT_FOREGROUND = WHITE
 
-        private const val SIMS_INTERVAL_MS = 2_000L
         private const val PENDING_MAX = 8
 
         private const val C_IGNORE = -1
@@ -655,10 +685,10 @@ internal class TrioState(val host: View) {
                 FpsTicker.start(app)
                 startDataActivityListener(app)
                 startDataActivitySampler(app)
-                // 卡状态变化（拔插、停用/启用、切默认卡）没有事件就不会自己更新：
-                // 2 秒采样是兜底，广播才是及时刷新的来源。
-                startSimStateListener(app)
-                startSimSampler(app)
+                // 和原生 SystemUI 一样：在线状态、信号强度、卡变更全部走系统回调，
+                // 不再用定时器兜底。回调只在亮屏时注册，见 ensureTelephonyListeners。
+                updateMobileOffline(app)
+                ensureTelephonyListeners()
             } catch (_: Throwable) {
                 // Leave it null; the reading stays on the single-row fallback.
             }
@@ -709,6 +739,8 @@ internal class TrioState(val host: View) {
         @JvmStatic
         fun setSlotType(slot: Int, type: String?, fromIcon: Boolean = true) {
             if (slot !in 0 until SIM_SLOTS) return
+            // 飞行模式/无服务期间，旧图标仍可能把上一张 5G 图标重新贴上来。
+            if (sMobileOffline) return
             val next = type ?: ""
             var resolved = next
             if (fromIcon) {
@@ -790,6 +822,7 @@ internal class TrioState(val host: View) {
         /** Records the network type label and reports whether it changed. */
         @JvmStatic
         fun setMobileType(type: String?): Boolean {
+            if (sMobileOffline) return false
             val next = type ?: ""
             if (next == sMobileType) return false
             sMobileType = next
@@ -853,48 +886,29 @@ internal class TrioState(val host: View) {
             null
         }
 
-        private var sSimSampler = false
-
-        /** 亮屏或设置变更后重新拉起 2 秒卡状态采样（幂等）。 */
+        /** 亮屏或设置变更后注册系统回调并读一次；重复调用无副作用。 */
         @JvmStatic
-        fun ensureSimSampler() {
+        fun ensureTelephonyListeners() {
+            if (!ScreenStateTracker.isScreenOn) return
             val ctx = appContext() ?: return
             try {
-                startSimSampler(ctx)
+                startSimStateListener(ctx)
+                syncTelephonyCallbacks(ctx)
+                if (sampleSims(ctx)) TrioHooks.invalidateHosts()
             } catch (_: Throwable) {
             }
         }
 
-        /**
-         * 主线程 2 秒采样循环：不在任何绘制路径里，熄屏自动停摆。
-         *
-         * 只有读数真的变了才重画，避免每 2 秒白白刷一次状态栏。
-         */
-        private fun startSimSampler(context: Context) {
-            if (sSimSampler) return
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.READ_PHONE_STATE,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
+        /** 熄屏后撤销所有电话回调，避免基带事件把进程反复唤醒。 */
+        @JvmStatic
+        fun onScreenHidden() {
+            try {
+                stopSimStateListener()
+                stopTelephonyCallbacks()
+                sRecoveryAttempt = 0
+                sSimEventHandler.removeCallbacks(sEventRefresh)
+            } catch (_: Throwable) {
             }
-            sSimSampler = true
-            val main = Handler(Looper.getMainLooper())
-            val tick = object : Runnable {
-                override fun run() {
-                    if (!ScreenStateTracker.isScreenOn) {
-                        sSimSampler = false
-                        return
-                    }
-                    try {
-                        if (sampleSims(appContext())) TrioHooks.invalidateHosts()
-                    } catch (_: Throwable) {
-                    }
-                    main.postDelayed(this, SIMS_INTERVAL_MS)
-                }
-            }
-            main.postDelayed(tick, 0L)
         }
 
         /**
@@ -909,6 +923,9 @@ internal class TrioState(val host: View) {
          */
         private fun sampleSims(source: Context?): Boolean {
             val context = source ?: return false
+            // 先更新「有没有服务」：飞行模式打开时电话读数可能还留着上一帧的 5G，
+            // 这一步把它挡住，并让恢复时的采样从干净状态开始。
+            updateMobileOffline(context)
             if (ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.READ_PHONE_STATE,
@@ -919,6 +936,7 @@ internal class TrioState(val host: View) {
             val levels = intArrayOf(-1, -1)
             val present = booleanArrayOf(false, false)
             val disabled = booleanArrayOf(false, false)
+            val diag = StringBuilder()
             var dataSlot = -1
             var lastNext: IntArray? = null
             try {
@@ -954,6 +972,8 @@ internal class TrioState(val host: View) {
                     if (slot in 0 until SIM_SLOTS) {
                         activeSlots[slot] = true
                         levels[slot] = levelOf(tel, subId)
+                        diag.append("sub").append(subId).append('@').append(slot)
+                            .append('=').append(levels[slot]).append(' ')
                         uicc[slot] = uiccEnabled(info)
                         // The radio decides the family; the icon only refines it, and is replaced when stale.
                         // The ROM's own per-slot answer first: it already folded in the
@@ -962,7 +982,9 @@ internal class TrioState(val host: View) {
                         // per-slot 表可能仍留着 NR（NSA 锚点/未及时刷新），继续信它就会
                         // 一直画 5G。dataNetworkType 为 UNKNOWN 时 typeOf 内部已回退
                         // networkType，保证关 5G 能落到 4G；ROM 表只在取不到时兜底。
-                        val radio = typeOf(tel, subId) ?: romSlotType(slot, subId)
+                        val radio = if (sMobileOffline) null else {
+                            typeOf(tel, subId) ?: romSlotType(slot, subId)
+                        }
                         if (radio != null) {
                             setSlotType(slot, radio, fromIcon = false)
                         }
@@ -1054,6 +1076,12 @@ internal class TrioState(val host: View) {
             sSlotLastLevels = lastPub
             sDataSlot = dataSlot
             sSlotPolled = true
+            HookReport.setSignal(
+                "subs=${diag.toString().trim().ifEmpty { "none" }} " +
+                    "levels=${levels.joinToString(",")} " +
+                    "disabled=${disabled.joinToString(",")} offline=$sMobileOffline " +
+                    "callbacks=${sCallbackSubIds.joinToString(",")}",
+            )
             return changed
         }
 
@@ -1266,26 +1294,199 @@ internal class TrioState(val host: View) {
 
         private const val DATA_ACTIVITY_POLL_MS = 1000L
 
-        /** 卡状态广播的去抖窗口：同一轮停用/切换会连发好几个动作，合并成一次采样。 */
-        private const val SIMS_EVENT_DEBOUNCE_MS = 500L
-
         private var sSimStateStarted = false
-        private var sSimEventPending = false
+        private var sSimReceiver: BroadcastReceiver? = null
         private val sSimEventHandler = Handler(Looper.getMainLooper())
-        private val sSimEventRefresh = Runnable {
-            sSimEventPending = false
-            // 熄屏不采样：亮屏时 ensureSimSampler 会立刻补一次。
-            if (!ScreenStateTracker.isScreenOn) return@Runnable
-            // 采样与重绘都只在这里发生一次：绘制路径永远不去补采。
-            sampleSims(appContext())
-            TrioHooks.invalidateHosts()
+        private val sTelephonyCallbacks = mutableListOf<Any>()
+        private val sTelephonyManagers = mutableListOf<TelephonyManager>()
+        private var sCallbackSubIds = emptySet<Int>()
+        private var sRecoveryAttempt = 0
+        private val RECOVERY_DELAYS = longArrayOf(300L, 400L, 500L, 600L, 700L)
+        private val sEventRefresh = Runnable { refreshFromEvent() }
+
+        /**
+         * 系统事件驱动的单次刷新。
+         *
+         * 原生 SystemUI 的 MobileSignalController 也是完全由 ServiceState /
+         * SignalStrengths 回调推着走，不做补偿轮询。这里同样不在回调里排队
+         * 0/800/2500ms 的延时采样。
+         */
+        private fun postEventRefresh() {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                sEventRefresh.run()
+            } else {
+                sSimEventHandler.post(sEventRefresh)
+            }
+        }
+
+        private fun refreshFromEvent() {
+            if (!ScreenStateTracker.isScreenOn) return
+            val ctx = appContext() ?: return
+            val wasOffline = sMobileOffline
+            val changed = sampleSims(ctx)
+            if (changed || wasOffline != sMobileOffline) TrioHooks.invalidateHosts()
+            // 采样可能仍读到 0；再按订阅主动读一次，有效值立即覆盖并重绘。
+            readSignalLevelsNow(ctx)
+            if (sRecoveryAttempt > 0) {
+                if (recoveryMissing()) {
+                    sRecoveryAttempt++
+                    scheduleNextRecovery()
+                } else {
+                    sRecoveryAttempt = 0
+                    sSimEventHandler.removeCallbacks(sEventRefresh)
+                }
+            } else if (wasOffline && !sMobileOffline && recoveryMissing()) {
+                startRecoveryIfNeeded()
+            }
+        }
+
+        private fun recoveryMissing(): Boolean =
+            sMobileOffline || (sMobileLevel <= 0 && sSlotLevels.all { it <= 0 })
+
+        /** 关飞行模式后 300/700/1200/1800/2500ms 各补读一次，读到有效值立即停。 */
+        private fun startRecoveryIfNeeded() {
+            if (!recoveryMissing()) {
+                sRecoveryAttempt = 0
+                return
+            }
+            sRecoveryAttempt = 1
+            scheduleNextRecovery()
+        }
+
+        private fun scheduleNextRecovery() {
+            val index = sRecoveryAttempt - 1
+            if (index !in RECOVERY_DELAYS.indices) {
+                sRecoveryAttempt = 0
+                return
+            }
+            sSimEventHandler.removeCallbacks(sEventRefresh)
+            sSimEventHandler.postDelayed(sEventRefresh, RECOVERY_DELAYS[index])
+        }
+
+        /**
+         * 关闭飞行模式时主动读一次每张卡的原始 SignalStrength。
+         *
+         * 不经过 2 秒采样里那套卡状态/停用推断，也不等 SignalStrengths 回调；
+         * 只要某张卡的 level > 0 就立即写入并重绘。读回 0 视为「基带还没就绪」，
+         * 不覆盖，避免刚关飞行模式那几秒又把点阵压成灰色。
+         */
+        private fun readSignalLevelsNow(context: Context) {
+            if (!ScreenStateTracker.isScreenOn) return
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_PHONE_STATE,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val tel = context.getSystemService(TelephonyManager::class.java) ?: return
+            val subs = try {
+                context.getSystemService(SubscriptionManager::class.java)
+                    ?.activeSubscriptionInfoList
+            } catch (_: Throwable) {
+                null
+            } ?: return
+            if (subs.isEmpty()) return
+
+            val dataSubId = SubscriptionManager.getDefaultDataSubscriptionId()
+            val levels = sSlotLevels.copyOf(SIM_SLOTS)
+            val present = sSlotPresent.copyOf(SIM_SLOTS)
+            val disabled = sSlotDisabled.copyOf(SIM_SLOTS)
+            val last = sSlotLastLevels.copyOf(SIM_SLOTS)
+            var changed = false
+            val diag = StringBuilder()
+            for (info in subs) {
+                val slot = info.simSlotIndex
+                if (slot !in 0 until SIM_SLOTS) continue
+                val raw = try {
+                    tel.createForSubscriptionId(info.subscriptionId).signalStrength?.level ?: -1
+                } catch (_: Throwable) {
+                    -1
+                }
+                diag.append("sub").append(info.subscriptionId).append('@').append(slot)
+                    .append('=').append(raw).append(' ')
+                if (raw > 0) {
+                    if (levels[slot] != raw) changed = true
+                    levels[slot] = raw
+                    last[slot] = raw
+                    present[slot] = true
+                    disabled[slot] = false
+                    if (info.subscriptionId == dataSubId) {
+                        sDataSlot = slot
+                        if (sMobileLevel != raw) {
+                            sMobileLevel = raw
+                            changed = true
+                        }
+                    }
+                }
+            }
+            if (changed) {
+                sSlotLevels = levels
+                sSlotPresent = present
+                sSlotDisabled = disabled
+                sSlotLastLevels = last
+                TrioHooks.invalidateHosts()
+            }
+            HookReport.setSignal(
+                "now subs=${diag.toString().trim().ifEmpty { "none" }} " +
+                    "levels=${levels.joinToString(",")} disabled=${disabled.joinToString(",")} " +
+                    "offline=$sMobileOffline",
+            )
+        }
+
+        /**
+         * 以系统状态而非制式字符串判断「有没有服务」。
+         *
+         * 飞行模式直接看设置；其余情况看 TelephonyManager 的 ServiceState。这样
+         * 5G 图标晚一拍更新、或者 NSA 锚点残留时，不会继续把旧制式当成在线。
+         */
+        private fun updateMobileOffline(context: Context?): Boolean {
+            val ctx = context ?: return false
+            val airplane = try {
+                Settings.Global.getInt(
+                    ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0,
+                ) == 1
+            } catch (_: Throwable) {
+                false
+            }
+            val service = try {
+                ctx.getSystemService(TelephonyManager::class.java)?.serviceState?.state
+            } catch (_: Throwable) {
+                null
+            }
+            val noService = service == ServiceState.STATE_OUT_OF_SERVICE ||
+                service == ServiceState.STATE_EMERGENCY_ONLY ||
+                service == ServiceState.STATE_POWER_OFF
+            val offline = airplane || noService
+            val changed = sMobileOffline != offline
+            sMobileOffline = offline
+            if (offline) {
+                // 制式一律清空，绘制侧只显示 X；旧图标再贴 5G 也会被 setSlotType 挡住。
+                sMobileType = ""
+                sRadioTypes = arrayOf("", "")
+                sIconTypes = arrayOf("", "")
+                sSlotTypes = arrayOf("", "")
+                sMobileLevel = 0
+            } else if (changed) {
+                // 恢复时把离线期间留下的 0 全部清掉：总信号、每槽读数、停用标记、
+                // 上一次有效读数都要重新建立，否则绘制侧会继续用 0 画整排轨道色。
+                sMobileLevel = -1
+                sMobileType = ""
+                sSlotLevels = intArrayOf(-1, -1)
+                sSlotDisabled = booleanArrayOf(false, false)
+                sSlotLastLevels = intArrayOf(-1, -1)
+                sSlotPolled = false
+                sAllInactiveStreak = 0
+                sSlotAbsentStreak = intArrayOf(0, 0)
+            }
+            return changed
         }
 
         /**
          * 卡状态广播：停用/启用、拔插、切默认卡、飞行模式。
          *
-         * 回调本身只置脏并合并 500ms 内的连续动作；真正的一次采样与一次重绘由去抖后的
-         * runnable 完成。2 秒采样保留作兜底，系统界面不重启。
+         * 和原生一致，广播只负责「该重新读一次了」；不在广播里做延时补偿采样。
+         * 卡列表变化后会同步重挂每张卡的信号/服务回调。
          */
         private fun startSimStateListener(context: Context) {
             if (sSimStateStarted) return
@@ -1304,19 +1505,169 @@ internal class TrioState(val host: View) {
                 }
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: Context?, intent: Intent?) {
-                        // 只置脏并合并；不在这里采样，也不在这里重绘。
-                        if (sSimEventPending) return
-                        sSimEventPending = true
-                        sSimEventHandler.postDelayed(sSimEventRefresh, SIMS_EVENT_DEBOUNCE_MS)
+                        var airplaneOff = false
+                        // 部分 ROM 在飞行模式后会静默丢掉旧的 TelephonyCallback。
+                        // 订阅号没变时 sync 会直接返回，所以这里强制重挂一次。
+                        if (intent?.action == Intent.ACTION_AIRPLANE_MODE_CHANGED) {
+                            stopTelephonyCallbacks()
+                            // 关闭飞行模式后基带要重新注册，ServiceState 回调可能比
+                            // 系统设置晚好几秒。这个窗口里补采，直到读到有效信号为止。
+                            val airplaneOn = try {
+                                Settings.Global.getInt(
+                                    c?.contentResolver,
+                                    Settings.Global.AIRPLANE_MODE_ON,
+                                    0,
+                                ) == 1
+                            } catch (_: Throwable) {
+                                true
+                            }
+                            if (airplaneOn) {
+                                sRecoveryAttempt = 0
+                                sSimEventHandler.removeCallbacks(sEventRefresh)
+                            } else {
+                                sRecoveryAttempt = 0
+                                airplaneOff = true
+                            }
+                        }
+                        if (c != null) syncTelephonyCallbacks(c)
+                        postEventRefresh()
+                        // 采样可能仍读到 0；再主动按订阅读一次，拿到有效值就立即覆盖并重绘。
+                        if (airplaneOff && c != null) {
+                            readSignalLevelsNow(c)
+                            startRecoveryIfNeeded()
+                        }
                     }
                 }
                 ContextCompat.registerReceiver(
                     context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
                 )
+                sSimReceiver = receiver
                 sSimStateStarted = true
             } catch (_: Throwable) {
-                // 注册失败就退回 2 秒采样，状态仍会更新，只是慢一拍。
+                // 注册失败时仍有电话回调；两者都失败就保持上一次读数。
             }
+        }
+
+        private fun stopSimStateListener() {
+            val receiver = sSimReceiver ?: return
+            try {
+                appContext()?.unregisterReceiver(receiver)
+            } catch (_: Throwable) {
+            }
+            sSimReceiver = null
+            sSimStateStarted = false
+        }
+
+        /**
+         * 按当前卡列表重挂回调：每张卡一个 ServiceState + SignalStrengths。
+         *
+         * 卡列表没变就直接返回，避免 SIM_STATE_CHANGED 连发时反复注销/注册。
+         * 没有卡时挂到默认 TelephonyManager 上，保证飞行模式关闭后仍能收到
+         * 服务状态恢复事件。
+         */
+        private fun syncTelephonyCallbacks(context: Context) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_PHONE_STATE,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val tel = context.getSystemService(TelephonyManager::class.java) ?: return
+            val subs = try {
+                context.getSystemService(SubscriptionManager::class.java)
+                    ?.activeSubscriptionInfoList.orEmpty()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val active = subs.map { it.subscriptionId }.toSet()
+            val target = if (active.isEmpty()) {
+                setOf(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+            } else {
+                active
+            }
+            if (target == sCallbackSubIds && sTelephonyCallbacks.isNotEmpty()) return
+            stopTelephonyCallbacks()
+            for (subId in target) {
+                try {
+                    registerTelephonyCallback(context, tel, subId)
+                } catch (_: Throwable) {
+                }
+            }
+            sCallbackSubIds = target
+        }
+
+        private fun registerTelephonyCallback(
+            context: Context,
+            tel: TelephonyManager,
+            subId: Int,
+        ) {
+            val tm = if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                tel
+            } else {
+                tel.createForSubscriptionId(subId)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val callback = object : TelephonyCallback(),
+                    TelephonyCallback.ServiceStateListener,
+                    TelephonyCallback.SignalStrengthsListener {
+                    override fun onServiceStateChanged(serviceState: ServiceState) {
+                        postEventRefresh()
+                    }
+
+                    override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
+                        postEventRefresh()
+                    }
+                }
+                tm.registerTelephonyCallback(context.mainExecutor, callback)
+                sTelephonyManagers += tm
+                sTelephonyCallbacks += callback
+            } else {
+                @Suppress("DEPRECATION")
+                val listener = object : PhoneStateListener() {
+                    @Deprecated("Deprecated in Java")
+                    override fun onServiceStateChanged(serviceState: ServiceState) {
+                        postEventRefresh()
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
+                        postEventRefresh()
+                    }
+                }
+                @Suppress("DEPRECATION")
+                tm.listen(
+                    listener,
+                    PhoneStateListener.LISTEN_SERVICE_STATE or
+                        PhoneStateListener.LISTEN_SIGNAL_STRENGTHS,
+                )
+                sTelephonyManagers += tm
+                sTelephonyCallbacks += listener
+            }
+        }
+
+        private fun stopTelephonyCallbacks() {
+            for (i in sTelephonyCallbacks.indices) {
+                val tm = sTelephonyManagers.getOrNull(i) ?: continue
+                try {
+                    when (val callback = sTelephonyCallbacks[i]) {
+                        is TelephonyCallback -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                tm.unregisterTelephonyCallback(callback)
+                            }
+                        }
+
+                        is PhoneStateListener -> {
+                            @Suppress("DEPRECATION")
+                            tm.listen(callback, PhoneStateListener.LISTEN_NONE)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            sTelephonyCallbacks.clear()
+            sTelephonyManagers.clear()
+            sCallbackSubIds = emptySet()
         }
 
         private fun startDataActivityListener(context: Context) {

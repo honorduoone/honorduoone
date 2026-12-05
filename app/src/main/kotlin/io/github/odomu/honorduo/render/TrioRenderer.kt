@@ -1774,7 +1774,14 @@ object TrioRenderer {
         wifiLevel: Int,
     ) {
         val dataSlot = TrioState.sDataSlot
-        val dataLevel = if (slotLevels != null && dataSlot in slotLevels.indices && slotLevels[dataSlot] >= 0) slotLevels[dataSlot] else level
+        // 每槽都读到 0 时，0 更可能是「刚恢复、还没读到」，而不是真的没有信号。
+        // 此时回退到图标给出的总信号，避免整排点一直停在轨道色。
+        val slots = if (slotLevels != null && slotLevels.all { it <= 0 } && level > 0) {
+            null
+        } else {
+            slotLevels
+        }
+        val dataLevel = if (slots != null && dataSlot in slots.indices && slots[dataSlot] >= 0) slots[dataSlot] else level
         val topRow = cap == null || cap.dotsIn(TrioZones.Zone.TOP)
         val bottomRow = !a.dataSimOnly && (cap == null || cap.dotsIn(TrioZones.Zone.BOTTOM))
         val inactive = withAlpha(fg, a.trackAlpha)
@@ -1787,13 +1794,13 @@ object TrioRenderer {
         val dotR = if (columns == 5) TrioGeometry.CAP_DOT_R * 0.85f else TrioGeometry.CAP_DOT_R
         FILL.style = Paint.Style.FILL
 
-        val stackedTop = stackedDualIn(a, TrioZones.Zone.TOP, slotLevels)
-        val stackedBottom = stackedDualIn(a, TrioZones.Zone.BOTTOM, slotLevels)
+        val stackedTop = stackedDualIn(a, TrioZones.Zone.TOP, slots)
+        val stackedBottom = stackedDualIn(a, TrioZones.Zone.BOTTOM, slots)
         // 两排信号点：同一开口里同时放了卡1与卡2（或「信号」且开了双卡），上下各一排，
         // 与圆环环内排序的下部两排同一效果。
         // 每张卡用自己那一格的读数；取不到时才退回图标给出的总信号。
-        val raw0 = slotLevels?.getOrNull(0) ?: -1
-        val raw1 = slotLevels?.getOrNull(1) ?: -1
+        val raw0 = slots?.getOrNull(0) ?: -1
+        val raw1 = slots?.getOrNull(1) ?: -1
         // 停用排整排轨道色；没有停用而只是读数暂时取不到时退回总信号，不能灰。
         val l0 = if (TrioState.slotDisabled(0)) 0 else if (raw0 >= 0) raw0 else level
         val l1 = if (TrioState.slotDisabled(1)) 0 else if (raw1 >= 0) raw1 else level
@@ -1864,9 +1871,9 @@ object TrioRenderer {
                 // 读数，停用则整排轨道色，绝不会借用另一张卡的读数。
                 val partLevel = when (part) {
                     Prefs.PART_SIM_1 -> if (TrioState.slotDisabled(0)) 0
-                    else (slotLevels?.getOrNull(0)?.takeIf { it >= 0 } ?: level)
+                    else (slots?.getOrNull(0)?.takeIf { it >= 0 } ?: level)
                     Prefs.PART_SIM_2 -> if (TrioState.slotDisabled(1)) 0
-                    else (slotLevels?.getOrNull(1)?.takeIf { it >= 0 } ?: level)
+                    else (slots?.getOrNull(1)?.takeIf { it >= 0 } ?: level)
                     else -> if (TrioState.slotDisabled(dataSlot)) 0 else dataLevel
                 }
                 val partActive = if (partLevel < 0) 0 else min(columns, partLevel)
@@ -1888,15 +1895,15 @@ object TrioRenderer {
             // 信息缺失不是停用，不能把端部珠行也画灰。
             val sim1Level = if (TrioState.slotDisabled(0)) {
                 0
-            } else if (slotLevels != null && slotLevels.isNotEmpty() && slotLevels[0] >= 0) {
-                slotLevels[0]
+            } else if (slots != null && slots.isNotEmpty() && slots[0] >= 0) {
+                slots[0]
             } else {
                 level
             }
             val sim2Level = if (TrioState.slotDisabled(1)) {
                 0
-            } else if (slotLevels != null && slotLevels.size > 1 && slotLevels[1] >= 0) {
-                slotLevels[1]
+            } else if (slots != null && slots.size > 1 && slots[1] >= 0) {
+                slots[1]
             } else {
                 level
             }
@@ -2099,8 +2106,13 @@ object TrioRenderer {
         c: Canvas, level: Int, slotLevels: IntArray?, dual: Boolean,
         fg: Int, a: TrioAppearance,
     ) {
-        val left = if (dual && slotLevels != null) slotLevels[0] else level
-        val right = if (dual && slotLevels != null) slotLevels[1] else level
+        val slots = if (slotLevels != null && slotLevels.all { it <= 0 } && level > 0) {
+            null
+        } else {
+            slotLevels
+        }
+        val left = if (dual && slots != null) slots[0] else level
+        val right = if (dual && slots != null) slots[1] else level
         val inactive = withAlpha(fg, a.trackAlpha)
         val leftActive = if (left < 0) 0 else min(TrioGeometry.RECT_DOT_ROWS, left)
         val rightActive = if (right < 0) 0 else min(TrioGeometry.RECT_DOT_ROWS, right)
@@ -3234,12 +3246,19 @@ object TrioRenderer {
                         }
                     }
                     val dataSlot = TrioState.sDataSlot
+                    val slots = if (slotLevels != null && slotLevels.all { it <= 0 } &&
+                        mobileLevel > 0
+                    ) {
+                        null
+                    } else {
+                        slotLevels
+                    }
                     val rowLevel = when {
-                        a.dataSimOnly && slotLevels != null &&
-                            dataSlot in slotLevels.indices && slotLevels[dataSlot] >= 0 ->
-                            slotLevels[dataSlot]
-                        slotLevels != null && slotLevels.isNotEmpty() && slotLevels[0] >= 0 ->
-                            slotLevels[0]
+                        a.dataSimOnly && slots != null &&
+                            dataSlot in slots.indices && slots[dataSlot] >= 0 ->
+                            slots[dataSlot]
+                        slots != null && slots.isNotEmpty() && slots[0] >= 0 ->
+                            slots[0]
                         else -> mobileLevel
                     }
                     val lit = if (rowLevel < 0) 0 else min(columns, rowLevel)
@@ -3416,6 +3435,11 @@ object TrioRenderer {
         if (slotLevels != null && slotLevels.size >= TrioState.SIM_SLOTS) {
             slot0 = slotLevels[0]
             slot1 = slotLevels[1]
+        }
+        // 两槽都读到 0 而图标总信号非 0：按「还没读到」处理，回退到总信号。
+        if (slot0 <= 0 && slot1 <= 0 && mobileLevel > 0) {
+            slot0 = -1
+            slot1 = -1
         }
         // 有卡状态时逐个卡槽判断，不再按「第几个有读数」隐式排序，也不再用总信号
         // 顶替缺失的卡槽——后者正是两张卡永远都画两排的原因。
@@ -4594,10 +4618,12 @@ object TrioRenderer {
         c: Canvas, type: String?, x: Float, baseline: Float,
         size: Float, fg: Int, a: TrioAppearance,
     ) {
+        // 飞行模式/无服务时制式被换成 X；X 用系统错误红，和信号点的轨道灰区分开。
+        val ink = if (type == "X" && TrioState.mobileOffline()) TrioState.OFFLINE_INK else fg
         if (type == null || !TrioGeometry.hasShrunkSuffix(type, a.typeSuffixScale)) {
             TEXT.textAlign = Paint.Align.CENTER
             TEXT.textSize = size
-            TEXT.color = fg
+            TEXT.color = ink
             c.drawText(type ?: "", x, baseline, TEXT)
             return
         }
@@ -4607,7 +4633,7 @@ object TrioRenderer {
         // Measure both runs, then place them as one centred block: total width is the
         // layout, and the label's own centre is what stays put.
         TEXT.textAlign = Paint.Align.LEFT
-        TEXT.color = fg
+        TEXT.color = ink
         TEXT.textSize = size
         val baseWidth = TEXT.measureText(base)
         TEXT.textSize = suffixSize

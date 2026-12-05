@@ -85,8 +85,10 @@ android {
         // 1.1.24（180）：关于页备份区新增「导入作者自用配置」，配置内置在 assets。
         // 对外发布取 1.1.16（177）：175 之后累积的模块冲突检测、电量四档阈值、
         // WiFi 6/7 显示修复统一发这一版；176–180 的号码此前只用于本地构建。
-        versionCode = tagVersionCode ?: 177
-        versionName = tagVersionName ?: "1.1.16"
+        // 1.1.17（178）：飞行模式网络类型红色 X、关闭飞行模式后信号点恢复（含
+        // 主动补读与诊断行），以及上一版之后的网络检测收敛。
+        versionCode = tagVersionCode ?: 178
+        versionName = tagVersionName ?: "1.1.17"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }
