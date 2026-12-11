@@ -14,6 +14,7 @@ package io.github.odomu.honorduo.render
 import android.graphics.Path
 import io.github.odomu.honorduo.model.Prefs
 import io.github.odomu.honorduo.model.TrioAppearance
+import io.github.odomu.honorduo.model.TrioState
 
 
 /**
@@ -1982,7 +1983,7 @@ object TrioGeometry {
         val capR = stroke * 0.5f
         val inkHalf = when {
             Prefs.isSignalRow(part) -> {
-                val columns = a.signalColumns.coerceIn(4, 5)
+                val columns = TrioState.displayColumns(a.signalColumns)
                 return flankOpenHalfDeg(columns, stroke, flankDotR(columns, a.dotScaleFactor()))
             }
             part == Prefs.PART_WIFI -> return 0f

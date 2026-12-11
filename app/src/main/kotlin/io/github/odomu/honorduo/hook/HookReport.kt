@@ -48,6 +48,7 @@ internal object HookReport {
     const val KEY_STACKED = "stacked"
     const val KEY_LOGS = "logs"
     const val KEY_SIGNAL = "signal"
+    const val KEY_WEATHER = "weather"
 
     /** hook 行内的分隔符；类名/方法名里不会出现制表符。 */
     const val SEP = "\t"
@@ -67,8 +68,12 @@ internal object HookReport {
     /** 最近一次信号采样的现场，单独一行给诊断页看。 */
     private var signalLine: String? = null
 
+    /** 最近一次天气查询的现场：结果、数据、观测时间与失败原因。 */
+    private var weatherLine: String? = null
+
     private var lastFlushAt = 0L
     private var flushQueued = false
+    private var urgentFlushQueued = false
 
     private val worker by lazy {
         Executors.newSingleThreadExecutor { r ->
@@ -94,6 +99,8 @@ internal object HookReport {
             hooks.clear()
             stacked.clear()
             logs.clear()
+            signalLine = null
+            weatherLine = null
             lastFlushAt = 0L
             flushQueued = false
         }
@@ -141,8 +148,46 @@ internal object HookReport {
     /** 记录最近一次信号采样：订阅号、每槽原始 level、是否离线。 */
     fun setSignal(line: String) {
         if (module == null) return
-        synchronized(lock) { signalLine = line }
-        maybeFlush()
+        val changed = synchronized(lock) {
+            if (signalLine == line) {
+                false
+            } else {
+                signalLine = line
+                true
+            }
+        }
+        // 这一行是用户在诊断页要直接看的，不能等 15 秒的通用日志节流。
+        if (changed) flushUrgent()
+    }
+
+    /** 记录最近一次天气查询：成功/失败原因、当前数据、观测时间。 */
+    fun setWeather(line: String) {
+        if (module == null) return
+        val changed = synchronized(lock) {
+            if (weatherLine == line) {
+                false
+            } else {
+                weatherLine = line
+                true
+            }
+        }
+        if (changed) flushUrgent()
+    }
+
+    private fun flushUrgent() {
+        synchronized(lock) {
+            if (module == null || urgentFlushQueued) return
+            urgentFlushQueued = true
+        }
+        worker.execute {
+            try {
+                flushNow()
+            } catch (_: Throwable) {
+                // 诊断写盘失败不能影响 hook 本身
+            } finally {
+                synchronized(lock) { urgentFlushQueued = false }
+            }
+        }
     }
 
     /** 日志环形缓冲。传入的文本已经是最终一行，不再附加时间。 */
@@ -187,11 +232,15 @@ internal object HookReport {
         val hookLines: String
         val stackedLines: String
         val logLines: String
+        val signalText: String
+        val weatherText: String
         val stamp: Long
         synchronized(lock) {
             hookLines = hooks.joinToString("\n")
             stackedLines = (stacked + StackedSignalHook.statsLines()).joinToString("\n")
             logLines = logs.joinToString("\n")
+            signalText = signalLine.orEmpty()
+            weatherText = weatherLine.orEmpty()
             stamp = System.currentTimeMillis()
             lastFlushAt = SystemClock.elapsedRealtime()
         }
@@ -205,7 +254,8 @@ internal object HookReport {
                 putString(KEY_HOOKS, hookLines)
                 putString(KEY_STACKED, stackedLines)
                 putString(KEY_LOGS, logLines)
-                putString(KEY_SIGNAL, signalLine.orEmpty())
+                putString(KEY_SIGNAL, signalText)
+                putString(KEY_WEATHER, weatherText)
             }.commit()
         }
     }

@@ -24,12 +24,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import kotlin.math.roundToInt
 import android.telephony.PhoneStateListener
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -567,6 +569,14 @@ internal class TrioState(val host: View) {
         @JvmField
         var sSlotLastLevels = intArrayOf(-1, -1)
 
+        /**
+         * 原生信号格数：4 或 5（msc.config.show_5_sigbar / hn_show_five_signal）。
+         *
+         * 0 表示还没探测过；绘制侧通过 [systemColumns] 懒探测，不会把 0 当读数上限。
+         */
+        @Volatile
+        private var sLevelCount = 0
+
         /** 「在位但不在 active 卡表」连续成立的采样次数；连续两拍才确证停用。 */
         private var sSlotAbsentStreak = intArrayOf(0, 0)
 
@@ -613,6 +623,9 @@ internal class TrioState(val host: View) {
         private const val C_IGNORE = -1
         private const val C_CLEAR = -2
         private const val C_TYPE = -3
+        /** 四格信号：10 + level，五格信号：20 + level；100 以上留给 Wi-Fi。 */
+        private const val C_SIGNAL_BASE = 10
+        private const val C_FIVE_SIGNAL_BASE = 20
         private const val C_WIFI_BASE = 100
 
         private val PENDING = ArrayList<Int>()
@@ -839,6 +852,10 @@ internal class TrioState(val host: View) {
         @JvmStatic
         fun pollSimsNow(): Boolean {
             val context = appContext() ?: return false
+            // 图标回调可能在高亮/动画里连发；500ms 内只采一次，避免每次 setIcon 都查卡。
+            val now = SystemClock.elapsedRealtime()
+            if (now - sLastPollAt < 500L) return false
+            sLastPollAt = now
             val before = sSlotLevels
             val beforeData = sDataSlot
             sampleSims(context)
@@ -934,6 +951,7 @@ internal class TrioState(val host: View) {
                 return false
             }
             val levels = intArrayOf(-1, -1)
+            refreshLevelCount(context)
             val present = booleanArrayOf(false, false)
             val disabled = booleanArrayOf(false, false)
             val diag = StringBuilder()
@@ -982,8 +1000,12 @@ internal class TrioState(val host: View) {
                         // per-slot 表可能仍留着 NR（NSA 锚点/未及时刷新），继续信它就会
                         // 一直画 5G。dataNetworkType 为 UNKNOWN 时 typeOf 内部已回退
                         // networkType，保证关 5G 能落到 4G；ROM 表只在取不到时兜底。
+                        val rom = romSlotType(slot, subId)
                         val radio = if (sMobileOffline) null else {
-                            typeOf(tel, subId) ?: romSlotType(slot, subId)
+                            // DisplayInfo(100) 与 ROM 表的 100 都是 5GA 的原生答案；
+                            // 只有普通 5G 表值才让 dataNetworkType 决定是否已降级。
+                            overrideType(slot) ?: if (rom == "5GA") rom
+                            else typeOf(tel, subId) ?: rom
                         }
                         if (radio != null) {
                             setSlotType(slot, radio, fromIcon = false)
@@ -1080,6 +1102,7 @@ internal class TrioState(val host: View) {
                 "subs=${diag.toString().trim().ifEmpty { "none" }} " +
                     "levels=${levels.joinToString(",")} " +
                     "disabled=${disabled.joinToString(",")} offline=$sMobileOffline " +
+                    "override=${sOverrideTypes.joinToString(",")} " +
                     "callbacks=${sCallbackSubIds.joinToString(",")}",
             )
             return changed
@@ -1176,11 +1199,27 @@ internal class TrioState(val host: View) {
          * draws as "4G+".
          */
         private fun labelOfNetworkType(type: Int): String? = when (type) {
+            100 -> "5GA"
             20 -> "5G"
             19 -> "4G+"
             13, 14 -> "4G"
             3, 5, 6, 8, 9, 10, 12, 15, 17 -> "3G"
             1, 2, 4, 7, 11, 16 -> "2G"
+            else -> null
+        }
+
+        /**
+         * The label the native DisplayInfo override implies.
+         *
+         * MagicOS 17 把 5GA 放在私有值 100；AOSP 的 5 在这版
+         * `getNetworkTypeByTelephonyDisplayInfo` 里只映射成普通 NR(20)，不是 5GA。
+         * 两处原生链路（HwMobileSignalController / HnMobileIconsInteractorImpl）
+         * 都用 `override == 100` 判定 5GA，这里保持一致，并保留 5 兼容旧 ROM。
+         */
+        private fun overrideType(slot: Int): String? = when (sOverrideTypes.getOrNull(slot)) {
+            100, 5 -> "5GA"
+            3, 4 -> "5G"
+            1, 2 -> "4G+"
             else -> null
         }
 
@@ -1231,9 +1270,87 @@ internal class TrioState(val host: View) {
         }
 
         private fun levelOf(tel: TelephonyManager, subId: Int): Int = try {
-            tel.createForSubscriptionId(subId)?.signalStrength?.level?.takeIf { it in 0..4 } ?: -1
+            val raw = tel.createForSubscriptionId(subId)?.signalStrength?.level ?: -1
+            // MagicOS 五格时框架会给 0..5；旧实现只收 0..4，level=5 直接被丢掉。
+            val max = if (raw == 5) 5 else sLevelCount.coerceIn(4, 5)
+            if (raw !in 0..max) -1 else scaleLevel(raw, max, moduleColumns())
         } catch (_: Throwable) {
             -1
+        }
+
+        /** 原生 4/5 格读数映射到模块当前绘制列数（4 或 5）。 */
+        @JvmStatic
+        fun scaleLevel(raw: Int, nativeMax: Int, columns: Int): Int {
+            if (raw <= 0) return 0
+            val max = nativeMax.coerceIn(4, 5)
+            val target = columns.coerceIn(4, 5)
+            return ((raw.toFloat() * target / max).roundToInt()).coerceIn(0, target)
+        }
+
+        /** 模块当前绘制的列数：设置里强制 4/5 时用设置值，否则跟随系统。 */
+        private fun moduleColumns(): Int =
+            displayColumns(TrioConfig.appearance().signalColumns)
+
+        /**
+         * 设置值解析成实际绘制列数：4 / 5 为强制，其它（默认 0）跟随系统。
+         *
+         * 绘制热路径每帧调用，[systemColumns] 探测到结果后只读缓存。
+         */
+        @JvmStatic
+        fun displayColumns(configured: Int): Int =
+            if (configured == 4 || configured == 5) configured else systemColumns()
+
+        /** 设置页用的版本：带上 Context 可以同时读 Settings.System 的开关。 */
+        @JvmStatic
+        fun displayColumns(configured: Int, context: Context?): Int =
+            if (configured == 4 || configured == 5) configured else systemColumns(context)
+
+        /**
+         * ROM 当前的信号柱数：Settings.System 的 `hn_show_five_signal` 优先，
+         * 其次 `msc.config.show_5_sigbar`（两者都没有时按 MagicOS 默认的 5 格）。
+         */
+        @JvmStatic
+        fun systemColumns(context: Context? = null): Int {
+            if (context != null) {
+                val setting = readFiveSignalSetting(context)
+                if (setting == 4 || setting == 5) return setting
+            }
+            val known = sLevelCount
+            if (known == 4 || known == 5) return known
+            val count = if (systemPropertyFive()) 5 else 4
+            sLevelCount = count
+            return count
+        }
+
+        /** `hn_show_five_signal`：4 / 5，读不到时 0。 */
+        private fun readFiveSignalSetting(context: Context): Int = try {
+            when (Settings.System.getInt(context.contentResolver, "hn_show_five_signal", -1)) {
+                0 -> 4
+                1 -> 5
+                else -> 0
+            }
+        } catch (_: Throwable) {
+            0
+        }
+
+        private fun systemPropertyFive(): Boolean = try {
+            val cls = Class.forName("android.os.SystemProperties")
+            val get = cls.getMethod(
+                "getBoolean", String::class.java, java.lang.Boolean.TYPE,
+            )
+            get.invoke(null, "msc.config.show_5_sigbar", true) as? Boolean ?: true
+        } catch (_: Throwable) {
+            true
+        }
+
+        /** 采样线程每拍刷新一次，保证跟随系统时能跟上 ROM 设置的切换。 */
+        private fun refreshLevelCount(context: Context) {
+            val setting = readFiveSignalSetting(context)
+            sLevelCount = if (setting == 4 || setting == 5) {
+                setting
+            } else {
+                if (systemPropertyFive()) 5 else 4
+            }
         }
 
         private var sDataActivityStarted = false
@@ -1301,6 +1418,9 @@ internal class TrioState(val host: View) {
         private val sTelephonyManagers = mutableListOf<TelephonyManager>()
         private var sCallbackSubIds = emptySet<Int>()
         private var sRecoveryAttempt = 0
+        private var sLastPollAt = 0L
+        /** Per-slot TelephonyDisplayInfo.overrideNetworkType; -1 = not received. */
+        private var sOverrideTypes = intArrayOf(-1, -1)
         private val RECOVERY_DELAYS = longArrayOf(300L, 400L, 500L, 600L, 700L)
         private val sEventRefresh = Runnable { refreshFromEvent() }
 
@@ -1467,11 +1587,13 @@ internal class TrioState(val host: View) {
                 sIconTypes = arrayOf("", "")
                 sSlotTypes = arrayOf("", "")
                 sMobileLevel = 0
+                sOverrideTypes = intArrayOf(-1, -1)
             } else if (changed) {
                 // 恢复时把离线期间留下的 0 全部清掉：总信号、每槽读数、停用标记、
                 // 上一次有效读数都要重新建立，否则绘制侧会继续用 0 画整排轨道色。
                 sMobileLevel = -1
                 sMobileType = ""
+                sOverrideTypes = intArrayOf(-1, -1)
                 sSlotLevels = intArrayOf(-1, -1)
                 sSlotDisabled = booleanArrayOf(false, false)
                 sSlotLastLevels = intArrayOf(-1, -1)
@@ -1588,6 +1710,8 @@ internal class TrioState(val host: View) {
             }
             if (target == sCallbackSubIds && sTelephonyCallbacks.isNotEmpty()) return
             stopTelephonyCallbacks()
+            // 卡表变了/重挂回调时丢掉旧卡的 DisplayInfo，避免新卡沿用上一张的 5GA。
+            sOverrideTypes = intArrayOf(-1, -1)
             for (subId in target) {
                 try {
                     registerTelephonyCallback(context, tel, subId)
@@ -1595,6 +1719,18 @@ internal class TrioState(val host: View) {
                 }
             }
             sCallbackSubIds = target
+        }
+
+        private fun slotForSubId(context: Context, subId: Int): Int {
+            if (subId < 0) return -1
+            return try {
+                context.getSystemService(SubscriptionManager::class.java)
+                    ?.activeSubscriptionInfoList
+                    ?.firstOrNull { it.subscriptionId == subId }
+                    ?.simSlotIndex ?: -1
+            } catch (_: Throwable) {
+                -1
+            }
         }
 
         private fun registerTelephonyCallback(
@@ -1610,12 +1746,28 @@ internal class TrioState(val host: View) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val callback = object : TelephonyCallback(),
                     TelephonyCallback.ServiceStateListener,
-                    TelephonyCallback.SignalStrengthsListener {
+                    TelephonyCallback.SignalStrengthsListener,
+                    TelephonyCallback.DisplayInfoListener {
                     override fun onServiceStateChanged(serviceState: ServiceState) {
                         postEventRefresh()
                     }
 
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
+                        postEventRefresh()
+                    }
+
+                    // 与原生 HwMobileSignalController 同源：NSA / 5G-A 这类
+                    // 状态不在 dataNetworkType 里，只在 DisplayInfo 的 override 字段。
+                    override fun onDisplayInfoChanged(displayInfo: TelephonyDisplayInfo) {
+                        val slot = slotForSubId(context, subId)
+                        if (slot in 0 until SIM_SLOTS) {
+                            val next = displayInfo.overrideNetworkType
+                            if (sOverrideTypes[slot] != next) {
+                                val copy = sOverrideTypes.copyOf()
+                                copy[slot] = next
+                                sOverrideTypes = copy
+                            }
+                        }
                         postEventRefresh()
                     }
                 }
@@ -1711,7 +1863,12 @@ internal class TrioState(val host: View) {
                 code == C_IGNORE || code == C_TYPE -> Unit
                 code == C_CLEAR -> sMobileLevel = 0
                 code >= C_WIFI_BASE -> sWifiLevel = code - C_WIFI_BASE
-                else -> sMobileLevel = code
+                code >= C_FIVE_SIGNAL_BASE -> sMobileLevel = scaleLevel(
+                    code - C_FIVE_SIGNAL_BASE, 5, moduleColumns(),
+                )
+                code >= C_SIGNAL_BASE -> sMobileLevel = scaleLevel(
+                    code - C_SIGNAL_BASE, 4, moduleColumns(),
+                )
             }
         }
 
@@ -1754,16 +1911,23 @@ internal class TrioState(val host: View) {
                     C_IGNORE
                 }
             }
-            return if (wifi) C_WIFI_BASE + value else value
+            if (wifi) return C_WIFI_BASE + value
+            val five = isFiveSignalName(name)
+            sLevelCount = if (five) 5 else 4
+            return if (five) C_FIVE_SIGNAL_BASE + value else C_SIGNAL_BASE + value
+        }
+
+        private fun isFiveSignalName(name: String): Boolean {
+            val parts = name.split("_")
+            for (i in 0 until parts.size - 1) {
+                if (parts[i] == "signal" && parts[i + 1] == "five") return true
+            }
+            return false
         }
 
         /**
-         * The level an icon name carries, normalised to 0..4.
-         *
-         * MagicOS has two families on this ROM: `stat_sys_signal_N` (four bars) and
-         * `stat_sys_signal_five_N[_small|_fully]` (five bars, the shape the stock bar
-         * draws on a 5G phone). The glyph has four dots, so a five-bar level is scaled
-         * rather than truncated - a full five bars must still read as full.
+         * The raw level an icon name carries, in the icon family's own scale:
+         * `stat_sys_signal_N` is 0..4, `stat_sys_signal_five_N` is 0..5.
          */
         private fun parseLevel(name: String): Int {
             val parts = name.split("_")
@@ -1778,7 +1942,7 @@ internal class TrioState(val host: View) {
                 val max = if (five) 5 else 4
                 val value = raw[0] - '0'
                 if (value > max) return -1
-                return if (max == 4) value else Math.round(value * 4f / max)
+                return value
             }
             return -1
         }
@@ -1798,16 +1962,19 @@ internal class TrioState(val host: View) {
             // Roaming is drawn as its own marker; the type behind it is unchanged.
             if (name.contains("roam")) return null
             return when {
+                // 真机资源名里 5GA 只有 `_5ga`；`_5g_plus_cust` 同时被普通 5G+ 和
+                // 运营商配置=3 的 5GA 使用，不能靠名字判定 5GA，制式由 override 100
+                // 或 ROM 的 100 表值决定。
                 name.contains("_5ga") -> "5GA"
-                // 有的 ROM 用下划线把 5G 与 A 分开写（_5g_a），必须排在 _5g 之前，
-                // 否则会被后面的 _5g 分支截走显示成 5G。
-                name.contains("_5g_a_plus") || name.contains("_5gaplus") -> "5GA+"
-                name.contains("_5g_a") -> "5GA"
                 name.contains("_5point5g") -> "5.5G"
+                name.contains("_4point5g_plus") -> "4.5G+"
                 name.contains("_4point5g") -> "4.5G"
-                name.contains("_5g_plus") || name.contains("_5gplus") -> "5G+"
+                name.contains("_5g_plus_cust") || name.contains("_5g_plus") ||
+                    name.contains("_5gplus") -> "5G+"
                 name.contains("_5g") -> "5G"
-                name.contains("_4gplus") || name.contains("_4g_plus") -> "4G+"
+                name.contains("_4gplus") || name.contains("_4g_plus") ||
+                    name.contains("_lte_plus") || name.contains("_lteplus") ||
+                    name.contains("_4glte_plus") -> "4G+"
                 name.contains("_4g") -> "4G"
                 name.contains("_3gplus") || name.contains("_3g_plus") -> "3G+"
                 name.contains("_3g") -> "3G"

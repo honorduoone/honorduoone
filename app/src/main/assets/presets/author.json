@@ -35,7 +35,7 @@
   "show_sim_1@capsule": true,
   "signal_mode@capsule": 0,
   "shade_weather": true,
-  "signal_columns": 4,
+  "signal_columns": 0,
   "shade_weather_opens_app": false,
   "signal_mode": 0,
   "trio_style": 2,

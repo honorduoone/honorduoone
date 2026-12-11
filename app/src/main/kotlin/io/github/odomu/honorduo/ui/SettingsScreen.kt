@@ -309,7 +309,15 @@ fun SettingsScreen(repository: SettingsRepository) {
 
     // 首次使用（以及每次更新后）的使用说明弹窗：只要没勾「不再提示」，每次冷启动
     // 都会弹出；「仅关闭一次」只把这次关掉，下次打开还会再看到。
-    var showWelcome by rememberSaveable { mutableStateOf(!repository.welcomeNever()) }
+    // 更新日志优先：升级后的第一次打开先看更新日志，不让两个弹窗叠在一起。
+    val changelogContext = LocalContext.current
+    var showChangelog by rememberSaveable {
+        mutableStateOf(ChangelogGate.shouldShow(changelogContext.applicationContext))
+    }
+    var changelogRestarting by remember { mutableStateOf(false) }
+    var showWelcome by rememberSaveable {
+        mutableStateOf(!repository.welcomeNever() && !showChangelog)
+    }
 
     // The framework service can bind or die at any moment; both the status row
     // and every remote write have to follow it.
@@ -508,9 +516,20 @@ fun SettingsScreen(repository: SettingsRepository) {
     // The kill lands on System UI, not on this process, so the confirmation
     // outlives the dialog and has to be shown from here.
     LaunchedEffect(restarter.state) {
-        if (restarter.state is RestartState.Done) {
-            showMessage(restartDone)
-            restarting = false
+        when (val state = restarter.state) {
+            is RestartState.Done -> {
+                showMessage(restartDone)
+                restarting = false
+                // 更新日志里的重启：成功后记住本版本已处理，弹窗不再出现。
+                if (changelogRestarting) {
+                    ChangelogGate.acknowledge(changelogContext.applicationContext)
+                    changelogRestarting = false
+                    showChangelog = false
+                }
+            }
+            // 失败信息由更新日志弹窗自己显示，下一次点重启可以重试。
+            is RestartState.Failed -> changelogRestarting = false
+            else -> Unit
         }
     }
 
@@ -803,12 +822,23 @@ fun SettingsScreen(repository: SettingsRepository) {
             )
 
             WelcomeDialog(
-                show = showWelcome,
+                show = showWelcome && !showChangelog,
                 onNever = {
                     repository.setWelcomeNever(true)
                     showWelcome = false
                 },
                 onDismiss = { showWelcome = false },
+            )
+
+            ChangelogDialog(
+                show = showChangelog,
+                restartState = restarter.state,
+                onRestart = {
+                    restarter.reset()
+                    changelogRestarting = true
+                    restarter.restart()
+                },
+                onLater = { showChangelog = false },
             )
         }
     }
@@ -1764,6 +1794,9 @@ private fun SettingsSearchResults(
         SearchExtra(R.string.trio_style_title, null, layoutLabel, onOpenLayout),
         SearchExtra(R.string.anti_burn_in_title, R.string.anti_burn_in_summary, layoutLabel, onOpenLayout),
         SearchExtra(R.string.aod_native_bar_title, R.string.aod_native_bar_summary, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.effective_scope_title, null, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.nav_style_title, null, layoutLabel, onOpenLayout),
+        SearchExtra(R.string.nav_labels_title, null, layoutLabel, onOpenLayout),
         // 颜色行在颜色弹层里，点结果先到承载它的分区。
         SearchExtra(R.string.color_low_title, null, batteryLabel) { onOpenPart(TrioSettingsPart.Battery) },
         SearchExtra(R.string.color_critical_title, null, batteryLabel) {

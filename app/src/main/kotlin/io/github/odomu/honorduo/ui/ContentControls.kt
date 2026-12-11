@@ -469,13 +469,18 @@ private fun ContentControlRowBody(
         }
         // 4柱/5柱对「双排信号」同样生效（双排就是这组柱子本身），所以双排开着时不能藏起来，
         // 否则这个设置找不到入口，只能继承上次的值。
-        ContentControl.SignalColumns -> if (a.dualSignal || a.stackedOut()) {
-            val columns = listOf(4, 5)
+        ContentControl.SignalColumns -> if (a.dualSignal || a.stackedOut() || a.mobile) {
+            // 0 跟随系统（按 ROM 的 hn_show_five_signal / show_5_sigbar 自动选），4 / 5 固定。
+            val columns = listOf(0, 4, 5)
             ContentChoice(
                 selected = columns.indexOf(settings.signalColumns).coerceAtLeast(0),
                 title = R.string.signal_columns_title,
                 summaryRes = R.string.signal_columns_summary,
-                options = listOf(R.string.signal_columns_4, R.string.signal_columns_5),
+                options = listOf(
+                    R.string.signal_columns_follow,
+                    R.string.signal_columns_4,
+                    R.string.signal_columns_5,
+                ),
                 dependencies = if (a.dualSignal) {
                     listOf(true to R.string.dual_signal_title)
                 } else {

@@ -1498,9 +1498,15 @@ object Prefs {
     const val KEY_FONT_PATH = "font_path"
     const val DEF_FONT_PATH = ""
 
+    /**
+     * 信号柱数：0 跟随系统（[MIN_SIGNAL_COLUMNS]），4 / 5 为用户强制。
+     *
+     * 跟随系统的探测来源见 TrioState#systemColumns：Settings.System 的
+     * `hn_show_five_signal` 优先，其次 `msc.config.show_5_sigbar`。
+     */
     const val KEY_SIGNAL_COLUMNS = "signal_columns"
-    const val DEF_SIGNAL_COLUMNS = 4
-    const val MIN_SIGNAL_COLUMNS = 4
+    const val DEF_SIGNAL_COLUMNS = 0
+    const val MIN_SIGNAL_COLUMNS = 0
     const val MAX_SIGNAL_COLUMNS = 5
 
     /**

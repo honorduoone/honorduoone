@@ -87,8 +87,10 @@ android {
         // WiFi 6/7 显示修复统一发这一版；176–180 的号码此前只用于本地构建。
         // 1.1.17（178）：飞行模式网络类型红色 X、关闭飞行模式后信号点恢复（含
         // 主动补读与诊断行），以及上一版之后的网络检测收敛。
-        versionCode = tagVersionCode ?: 178
-        versionName = tagVersionName ?: "1.1.17"
+        // 1.1.18（179）：5GA 判定与图标修正、信号点刷新、信号格数三选一、天气取数
+        // 与诊断、更新日志弹窗。179 此前只作为本地构建号用过，未对外发布。
+        versionCode = tagVersionCode ?: 179
+        versionName = tagVersionName ?: "1.1.18"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

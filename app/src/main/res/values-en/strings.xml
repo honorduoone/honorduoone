@@ -471,10 +471,11 @@
     <string name="stack_style_title">Stacked style</string>
     <string name="stack_style_dots">Dots</string>
     <string name="stack_style_rows">Two bar rows</string>
-    <string name="signal_columns_title">Signal bars style</string>
-    <string name="signal_columns_summary">Choose 4 bars (default) or 5 bars; automatically scales proportions.</string>
-    <string name="signal_columns_4">4 signal bars (default)</string>
-    <string name="signal_columns_5">5 signal bars</string>
+    <string name="signal_columns_title">Signal bars</string>
+    <string name="signal_columns_summary">Follow the system, or force 4 or 5 bars.</string>
+    <string name="signal_columns_follow">Follow system</string>
+    <string name="signal_columns_4">4 bars</string>
+    <string name="signal_columns_5">5 bars</string>
     <string name="out_dot_size_title">Dot size</string>
     <string name="out_dot_size_summary">100% matches the bar width; 40–180.</string>
     <string name="out_signal_size_title">Stacked signal size</string>
@@ -561,6 +562,11 @@
     <string name="welcome_never">Don\'t show again</string>
     <string name="welcome_once">Close once</string>
 
+    <string name="changelog_title">What\'s new</string>
+    <string name="changelog_summary">Changes since the published 1.1.17. Restart the scope to apply them.</string>
+    <string name="changelog_restart">Restart scope</string>
+    <string name="changelog_later">Later</string>
+
     <string name="group_launcher_icon">Launcher icon</string>
     <string name="group_diagnostics">Diagnostics</string>
     <string name="diag_title">Diagnostics</string>
@@ -596,6 +602,9 @@
     <string name="diag_label_scope_systemui">SystemUI scope</string>
     <string name="diag_label_targets">SystemUI process</string>
     <string name="diag_label_signal">Signal diagnostics</string>
+    <string name="diag_signal_empty">No sample yet; updates after the status bar refreshes</string>
+    <string name="diag_label_weather">Weather diagnostics</string>
+    <string name="diag_weather_empty">No sample yet; updates after the status bar refreshes</string>
     <string name="diag_scope_yes">selected</string>
     <string name="diag_scope_no">not selected</string>
     <string name="diag_target_loaded">Loaded (PID %1$s, module %2$s)</string>

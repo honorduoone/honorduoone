@@ -110,9 +110,16 @@ internal class ModuleDiagnostics(
         running.filter { it.processName != SYSTEMUI }.forEach {
             framework += DiagRow(it.processName, "PID ${it.pid} · ${it.state} · v${it.loadedVersionCode}")
         }
-        snapshot[HookReport.KEY_SIGNAL]?.takeIf { it.isNotBlank() }?.let {
-            framework += DiagRow(str(R.string.diag_label_signal), it)
-        }
+        framework += DiagRow(
+            str(R.string.diag_label_signal),
+            snapshot[HookReport.KEY_SIGNAL]?.takeIf { it.isNotBlank() }
+                ?: str(R.string.diag_signal_empty),
+        )
+        framework += DiagRow(
+            str(R.string.diag_label_weather),
+            snapshot[HookReport.KEY_WEATHER]?.takeIf { it.isNotBlank() }
+                ?: str(R.string.diag_weather_empty),
+        )
 
         return DiagnosticsData(
             device = device,

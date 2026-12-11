@@ -514,12 +514,15 @@ internal object StatusBarRowManager {
         }.getOrNull() ?: return null
         if (name.contains("signal_null")) return 0
         val five = REGEX_FIVE.find(name)
+        val nativeMax = if (five != null) 5 else 4
         val raw = if (five != null) {
             five.groupValues[1].toIntOrNull()
         } else {
-            REGEX_SIGNAL.find(name)?.groupValues?.get(1)?.toIntOrNull()?.let { (it * 5 + 2) / 4 }
+            REGEX_SIGNAL.find(name)?.groupValues?.get(1)?.toIntOrNull()
         } ?: return null
-        return ((raw * 4 + 2) / 5).coerceIn(0, 4)
+        return TrioState.scaleLevel(
+            raw, nativeMax, TrioState.displayColumns(TrioConfig.appearance().signalColumns),
+        )
     }
 
     /** The charging-power / battery-temperature readout. */

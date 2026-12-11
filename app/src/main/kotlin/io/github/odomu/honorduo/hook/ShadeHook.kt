@@ -186,6 +186,8 @@ internal object ShadeHook {
 
     private fun decorateDateLine(line: String, lunar: Boolean, weather: Boolean): String {
         val minute = System.currentTimeMillis() / 60_000L
+        // 面板重建时顺手兜底刷新一次（内部有 5 分钟节流），不依赖天气 App 主动 notify。
+        if (weather) WeatherManager.onShadeDateLine()
         val data = if (weather) WeatherManager.data else null
         val style = if (weather) TrioConfig.appearance().shadeWeatherStyle else -1
         if (line == cachedLine && minute == cachedMinute && lunar == cachedLunar &&

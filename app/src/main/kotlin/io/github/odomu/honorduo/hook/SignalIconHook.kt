@@ -47,8 +47,9 @@ internal object SignalIconHook {
             val view = chain.getArg(0) as? View
             val id = chain.getArg(1)
             noteIcon(view, id)
-            if (view != null && id is Int) {
-                noteSlotType(view, id)
+            if (view != null) {
+                val rid = resIdOf(id)
+                if (rid > 0) noteSlotType(view, rid)
             }
             result
         }
@@ -67,11 +68,40 @@ internal object SignalIconHook {
      * Records the signal icon resource ID and invalidates host views to redraw signal levels.
      */
     private fun noteIcon(view: View?, idObj: Any?) {
-        val id = (idObj as? Number)?.toInt() ?: return
+        val id = resIdOf(idObj)
         if (id > 0) {
             TrioState.noteSignalIcon(view?.resources, id)
+            // 原生图标就是用户看到的信号格：它一变就立刻按订阅重读一次，
+            // 避免 Telephony 回调在 MagicOS 上晚到/丢掉时点阵还停在旧值。
+            TrioState.pollSimsNow()
             TrioHooks.invalidateHosts()
         }
+    }
+
+    /**
+     * MagicOS 17 的 5GA 走 `Icon.Resource(resId)`，旧链路传的是 int。
+     * 两种参数都还原成资源 id，后面才能用资源名区分 5GA / 5G+ / 5G。
+     */
+    private fun resIdOf(obj: Any?): Int {
+        (obj as? Number)?.let { return it.toInt() }
+        if (obj == null) return 0
+        for (method in arrayOf("getResId", "getRes")) {
+            val value = runCatching {
+                obj.javaClass.getMethod(method).invoke(obj) as? Number
+            }.getOrNull()
+            if (value != null && value.toInt() > 0) return value.toInt()
+        }
+        var cls: Class<*>? = obj.javaClass
+        while (cls != null) {
+            val field = runCatching { cls.getDeclaredField("mResId") }.getOrNull()
+            if (field != null) {
+                field.isAccessible = true
+                val value = runCatching { field.get(obj) as? Number }.getOrNull()
+                if (value != null) return value.toInt()
+            }
+            cls = cls.superclass
+        }
+        return 0
     }
 
     /**

@@ -618,7 +618,7 @@ object TrioRenderer {
                     c.translate(-TrioGeometry.BOLT_CX_REF, -TrioGeometry.BOLT_INK_CY)
                     drawBoltShape(c, if (quickCharging) TrioGeometry.QUICK_CHARGE else fg, a)
                 } else if (hasDotInZone || part == Prefs.PART_MOBILE || part == Prefs.PART_SIM_1 || part == Prefs.PART_SIM_2) {
-                    val columns = a.signalColumns.coerceIn(4, 5)
+                    val columns = TrioState.displayColumns(a.signalColumns)
                     val baseDotR = TrioGeometry.arcRowDotR(z, a.ringStroke, width, a.dotScaleFactor())
 
                     val dataSlot = TrioState.sDataSlot
@@ -760,7 +760,7 @@ object TrioRenderer {
         }
         // 环两侧的珠排：以 9 点/3 点居中的一小段圆弧切口，跨度由珠径与柱数反推。
         if (r.hasLeftDots || r.hasRightDots) {
-            val columns = a.signalColumns.coerceIn(4, 5)
+            val columns = TrioState.displayColumns(a.signalColumns)
             val dataSlot = TrioState.sDataSlot
             val dataLevel = if (TrioState.slotDisabled(dataSlot)) {
                 0
@@ -1082,7 +1082,7 @@ object TrioRenderer {
         c: Canvas, active: Int, zone: Int, radius: Float,
         fg: Int, a: TrioAppearance,
     ) {
-        val columns = a.signalColumns.coerceIn(4, 5)
+        val columns = TrioState.displayColumns(a.signalColumns)
         val dotRadius = if (columns == 5) radius * 0.85f else radius
         val inactive = withAlpha(fg, a.trackAlpha)
         val halfDiv = (columns - 1) * 0.5f
@@ -1785,7 +1785,7 @@ object TrioRenderer {
         val topRow = cap == null || cap.dotsIn(TrioZones.Zone.TOP)
         val bottomRow = !a.dataSimOnly && (cap == null || cap.dotsIn(TrioZones.Zone.BOTTOM))
         val inactive = withAlpha(fg, a.trackAlpha)
-        val columns = a.signalColumns.coerceIn(4, 5)
+        val columns = TrioState.displayColumns(a.signalColumns)
         val topY = TrioGeometry.capDotTopY()
         val bottomY = TrioGeometry.capDotBottomY()
         val pitch = if (columns == 5) TrioGeometry.CAP_DOT_PITCH * 0.82f else TrioGeometry.CAP_DOT_PITCH
@@ -2919,7 +2919,7 @@ object TrioRenderer {
 
     /** The expanded row's signal-bars width in morph units. */
     private fun morphBarsWidth(a: TrioAppearance): Float {
-        val columns = a.signalColumns.coerceIn(4, 5)
+        val columns = TrioState.displayColumns(a.signalColumns)
         return if (columns == 5) {
             5f * MORPH_BAR_W5 + 4f * MORPH_BAR_GAP5
         } else {
@@ -3205,7 +3205,7 @@ object TrioRenderer {
 
             // ---- The signal slot: the dots stretch into the row's bars ----
             if (sigOn) {
-                    val columns = a.signalColumns.coerceIn(4, 5)
+                    val columns = TrioState.displayColumns(a.signalColumns)
                     val dotR = (if (columns == 5) 4.2f else 4.9f) * a.dotScaleFactor()
                     val halfDiv = (columns - 1) * 0.5f
                     val dotX = FloatArray(columns)
@@ -3968,25 +3968,17 @@ object TrioRenderer {
         return base * (a?.signalPitchFactor() ?: 1f)
     }
 
-    /** Columns per row: 4 (default) or 5, adapting proportions harmoniously. */
-    private fun outColumns(a: TrioAppearance?): Int = a?.signalColumns?.coerceIn(4, 5) ?: 4
+    /** Columns per row: the configured 4 / 5, or the system's own count when following it. */
+    private fun outColumns(a: TrioAppearance?): Int =
+        a?.let { TrioState.displayColumns(it.signalColumns) } ?: 4
 
     private fun outBarHeights(columns: Int): FloatArray =
         if (columns == 5) TrioGeometry.STACK_BAR_H_5 else TrioGeometry.STACK_BAR_H
 
-    /** Map signal level (0..4 or 0..5) to lit bar count according to column style. */
+    /** State levels are already normalized to the drawn column count (4 or 5). */
     private fun levelMapped(level: Int, columns: Int): Int {
         if (level <= 0) return 0
-        if (columns == 5) {
-            return when (level) {
-                1 -> 1
-                2 -> 2
-                3 -> 4
-                4 -> 5
-                else -> level.coerceIn(0, 5)
-            }
-        }
-        return level.coerceIn(0, 4)
+        return level.coerceIn(0, columns)
     }
 
     private fun level4(level: Int): Int = level.coerceIn(0, TrioGeometry.STACK_COLUMNS)

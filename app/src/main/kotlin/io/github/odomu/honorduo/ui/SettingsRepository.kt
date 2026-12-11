@@ -510,7 +510,10 @@ class SettingsRepository(context: Context) {
     /** Stacked look of the out-of-ring reading - see [Prefs.KEY_STACK_STYLE]. */
     fun setStackStyle(value: Int) = writeInt(Prefs.KEY_STACK_STYLE, value)
     fun setAntiBurnIn(value: Boolean) = writeBoolean(Prefs.KEY_ANTI_BURN_IN, value)
-    fun setSignalColumns(value: Int) = writeInt(Prefs.KEY_SIGNAL_COLUMNS, Prefs.clamp(value, 4, 5))
+    fun setSignalColumns(value: Int) = writeInt(
+        Prefs.KEY_SIGNAL_COLUMNS,
+        Prefs.clamp(value, Prefs.MIN_SIGNAL_COLUMNS, Prefs.MAX_SIGNAL_COLUMNS),
+    )
     /** Where the stacked reading puts its type - see [Prefs.KEY_STACK_LABEL]. */
     fun setStackLabel(value: Int) = writeInt(Prefs.KEY_STACK_LABEL, value)
     fun setOutTypeMarginLeft(value: Int) = writeInt(Prefs.KEY_OUT_TYPE_MARGIN_LEFT, value)
