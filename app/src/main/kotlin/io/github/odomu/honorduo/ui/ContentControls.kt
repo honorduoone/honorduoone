@@ -372,16 +372,29 @@ internal fun ContentControl.searchLabel(): ContentSearchLabel? = when (this) {
  */
 private val ContentLocked = compositionLocalOf { false }
 
+/**
+ * 搜索结果强制展开目标行。
+ *
+ * 依赖未满足的行默认整行不画（见 [ContentGate]），但用户是从搜索点进来的：
+ * 只打开分区却看不到那一行，等于点了没反应。只有目标行本身把这里置为 true，
+ * 依赖检查对它放行；其它行仍按各自的父开关隐藏。
+ */
+private val LocalForceRow = compositionLocalOf { false }
+
 @Composable
 internal fun ContentControlRow(
     control: ContentControl,
     settings: TrioSettings,
     update: ((SettingsRepository) -> Unit) -> Unit,
     ringSettings: TrioSettings = settings,
+    force: Boolean = false,
 ) {
     val a = TrioAppearance.of(settings)
-    CompositionLocalProvider(ContentLocked provides a.harmonyStacked) {
-        ContentControlRowBody(control, settings, update, ringSettings)
+    CompositionLocalProvider(
+        ContentLocked provides a.harmonyStacked,
+        LocalForceRow provides force,
+    ) {
+        ContentControlRowBody(control, settings, update, ringSettings, force)
     }
 }
 
@@ -391,6 +404,7 @@ private fun ContentControlRowBody(
     settings: TrioSettings,
     update: ((SettingsRepository) -> Unit) -> Unit,
     ringSettings: TrioSettings,
+    force: Boolean = false,
 ) {
     val a = TrioAppearance.of(settings)
     val master = listOf(a.glyph to R.string.master_title)
@@ -469,7 +483,7 @@ private fun ContentControlRowBody(
         }
         // 4柱/5柱对「双排信号」同样生效（双排就是这组柱子本身），所以双排开着时不能藏起来，
         // 否则这个设置找不到入口，只能继承上次的值。
-        ContentControl.SignalColumns -> if (a.dualSignal || a.stackedOut() || a.mobile) {
+        ContentControl.SignalColumns -> if (force || a.dualSignal || a.stackedOut() || a.mobile) {
             // 0 跟随系统（按 ROM 的 hn_show_five_signal / show_5_sigbar 自动选），4 / 5 固定。
             val columns = listOf(0, 4, 5)
             ContentChoice(
@@ -511,7 +525,7 @@ private fun ContentControlRowBody(
             hintRes = if (a.dualSignal) R.string.dual_signal_disables else null,
         ) { value -> update { it.setDataSimOnly(value) } }
         // 环外堆叠读数在双排信号接管后就不再绘制，这个开关会变成空档，直接藏起来。
-        ContentControl.Stacked -> if (!a.dualSignal) {
+        ContentControl.Stacked -> if (force || !a.dualSignal) {
             ContentToggle(
                 checked = a.stackedSignal,
                 title = R.string.stacked_signal_title,
@@ -521,7 +535,7 @@ private fun ContentControlRowBody(
         } else Unit
         // 双排信号开着时字形不画，环内/环外就无从谈起；而双排的箭头正是由这个开关决定，
         // 所以此时必须照常显示，否则箭头永远开不起来。
-        ContentControl.MobileActivity -> if (a.dualSignal || a.signalOutOfRing) {
+        ContentControl.MobileActivity -> if (force || a.dualSignal || a.signalOutOfRing) {
             ContentToggle(
                 checked = settings.showMobileActivity,
                 title = R.string.show_mobile_activity_title,
@@ -634,7 +648,7 @@ private fun ContentControlRowBody(
                 it.setBoltAnim(if (enabled) Prefs.BOLT_ANIM_PULSE else Prefs.BOLT_ANIM_OFF)
             }
         }
-        ContentControl.BoltAnim -> if (settings.boltAnim != Prefs.BOLT_ANIM_OFF) {
+        ContentControl.BoltAnim -> if (force || settings.boltAnim != Prefs.BOLT_ANIM_OFF) {
             val styles = listOf(Prefs.BOLT_ANIM_PULSE, Prefs.BOLT_ANIM_FLOW, Prefs.BOLT_ANIM_SPARK)
             val selectedIndex = styles.indexOf(settings.boltAnim).coerceAtLeast(0)
             ContentChoice(
@@ -656,7 +670,7 @@ private fun ContentControlRowBody(
             summaryRes = R.string.type_hide_on_wifi_summary,
             dependencies = listOf(!a.typeAnywhere() to R.string.show_mobile_type_title),
         ) { value -> update { it.setTypeHideOnWifi(value) } }
-        ContentControl.ShowOutType -> if (!a.typeInRing) {
+        ContentControl.ShowOutType -> if (force || !a.typeInRing) {
             ContentToggle(
                 checked = settings.mobileTypeMode == Prefs.MOBILE_TYPE_OUT_RING,
                 title = R.string.show_out_type_title,
@@ -674,7 +688,7 @@ private fun ContentControlRowBody(
             summaryRes = R.string.clock_weather_summary,
             dependencies = emptyList(),
         ) { value -> update { it.setClockWeather(value) } }
-        ContentControl.ClockWeatherStyle -> if (settings.clockWeather) {
+        ContentControl.ClockWeatherStyle -> if (force || settings.clockWeather) {
             ContentChoice(
                 selected = settings.clockWeatherStyle.coerceIn(0, Prefs.WEATHER_STYLE_COUNT - 1),
                 title = R.string.clock_weather_style_title,
@@ -788,7 +802,7 @@ private fun ContentControlRowBody(
             dependencies = emptyList(),
             enabled = settings.enabled,
         ) { value -> update { it.setShadeWeather(value) } }
-        ContentControl.ShadeWeatherStyle -> if (settings.shadeWeather) {
+        ContentControl.ShadeWeatherStyle -> if (force || settings.shadeWeather) {
             ContentChoice(
                 selected = settings.shadeWeatherStyle.coerceIn(0, 2),
                 title = R.string.weather_style_title,
@@ -864,7 +878,7 @@ private fun ContentControlRowBody(
             summaryRes = R.string.clock_date_summary,
             dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
         ) { value -> update { it.setClockDate(value) } }
-        ContentControl.ClockDateFormat -> if (settings.clockDate) {
+        ContentControl.ClockDateFormat -> if (force || settings.clockDate) {
             ContentChoice(
                 selected = settings.clockDateFormat,
                 title = R.string.clock_date_format_title,
@@ -885,7 +899,7 @@ private fun ContentControlRowBody(
             summaryRes = R.string.clock_weekday_summary,
             dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
         ) { value -> update { it.setClockWeekday(value) } }
-        ContentControl.ClockWeekdayFormat -> if (settings.clockWeekday) {
+        ContentControl.ClockWeekdayFormat -> if (force || settings.clockWeekday) {
             ContentChoice(
                 selected = settings.clockWeekdayFormat,
                 title = R.string.clock_weekday_format_title,
@@ -1432,7 +1446,9 @@ private fun ContentChoice(
     onChange: (Int) -> Unit,
 ) {
     ContentGate(dependencies) {
-        val rowEnabled = enabled && dependencies.all { it.first } && !ContentLocked.current
+        val rowEnabled = enabled &&
+            (LocalForceRow.current || dependencies.all { it.first }) &&
+            !ContentLocked.current
         if (blockedIndices.isEmpty()) {
             GlassDropdownPreference(
                 items = options.map { stringResource(it) },
@@ -1536,15 +1552,17 @@ private fun ContentMultiChoice(
             },
             summary = summary,
             insideMargin = SettingsItemMargin,
-            enabled = dependencies.all { it.first } && !ContentLocked.current,
+            enabled = (LocalForceRow.current || dependencies.all { it.first }) &&
+                !ContentLocked.current,
         )
     }
 }
 
 @Composable
 private fun ContentGate(dependencies: List<Pair<Boolean, Int>>, content: @Composable () -> Unit) {
-    // Switched off means switched off: the row is not drawn at all.
-    if (dependencies.any { !it.first }) {
+    // Switched off means switched off: the row is not drawn at all - except the row the
+    // settings search jumped to, which must stay visible so the hit is not a blank sheet.
+    if (!LocalForceRow.current && dependencies.any { !it.first }) {
         return
     }
     content()

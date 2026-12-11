@@ -1211,14 +1211,12 @@ internal class TrioState(val host: View) {
         /**
          * The label the native DisplayInfo override implies.
          *
-         * MagicOS 17 把 5GA 放在私有值 100；AOSP 的 5 在这版
-         * `getNetworkTypeByTelephonyDisplayInfo` 里只映射成普通 NR(20)，不是 5GA。
-         * 两处原生链路（HwMobileSignalController / HnMobileIconsInteractorImpl）
-         * 都用 `override == 100` 判定 5GA，这里保持一致，并保留 5 兼容旧 ROM。
+         * 只有 MagicOS 的私有值 100 是 5GA。AOSP 的 5 只是普通 NR，`getNetworkTypeByTelephonyDisplayInfo`
+         * 也把它映射成 20；3/4 是 NSA 的 5G，1/2 是 4G+。真实 5G 绝不能落到 5GA。
          */
         private fun overrideType(slot: Int): String? = when (sOverrideTypes.getOrNull(slot)) {
-            100, 5 -> "5GA"
-            3, 4 -> "5G"
+            100 -> "5GA"
+            3, 4, 5 -> "5G"
             1, 2 -> "4G+"
             else -> null
         }

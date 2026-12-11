@@ -855,7 +855,9 @@ internal fun PartSettingsSheet(
                                         RoundedCornerShape(14.dp),
                                     ),
                             ) {
-                                ContentControlRow(control, settings, update, ringSettings)
+                                ContentControlRow(
+                                    control, settings, update, ringSettings, force = true,
+                                )
                             }
                         } else {
                             ContentControlRow(control, settings, update, ringSettings)

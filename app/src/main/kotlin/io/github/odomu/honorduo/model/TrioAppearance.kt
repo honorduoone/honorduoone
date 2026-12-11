@@ -625,7 +625,7 @@ class TrioAppearance(c: TrioSettings) {
         Prefs.clamp(signalBarWidth, Prefs.MIN_SIGNAL_BAR_WIDTH, Prefs.MAX_SIGNAL_BAR_WIDTH) / 100f
 
     /** 网络类型的显示文本：开启「5A」时把 5GA 收成 5A，其它值原样返回。 */
-    fun displayType(type: String?): String? = if (typeShort5A) type?.replace("5GA", "5A") else type
+    fun displayType(type: String?): String? = if (typeShort5A && type == "5GA") "5A" else type
 
     /**
      * Whether the performance strip is drawn at all.

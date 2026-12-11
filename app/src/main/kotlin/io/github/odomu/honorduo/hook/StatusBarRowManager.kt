@@ -424,17 +424,23 @@ internal object StatusBarRowManager {
         // 停用排不显示网络制式：留空，也不借用兜底的制式。飞行模式/无服务时
         // 两排都显示 X（行内信号条与独立制式标签走同一套状态）。
         val offline = TrioState.mobileOffline()
-        signal.type = when {
-            offline -> "X"
-            TrioState.slotDisabled(firstSlot) -> null
-            else -> row.state.slotTypes[firstSlot].ifEmpty { fallback }
-        }
-        signal.type2 = when {
-            offline -> if (a.dataSimOnly || !dual) null else "X"
-            a.dataSimOnly || !dual -> null
-            TrioState.slotDisabled(1) -> null
-            else -> row.state.slotTypes[1].ifEmpty { fallback }
-        }
+        // 制式文本先过一遍显示别名（5GA → 5A），后面的宽度测量与绘制都用同一份文本，
+        // 否则视图会按「5GA」预留宽度、却只画出「5A」。
+        signal.type = a.displayType(
+            when {
+                offline -> "X"
+                TrioState.slotDisabled(firstSlot) -> null
+                else -> row.state.slotTypes[firstSlot].ifEmpty { fallback }
+            },
+        )
+        signal.type2 = a.displayType(
+            when {
+                offline -> if (a.dataSimOnly || !dual) null else "X"
+                a.dataSimOnly || !dual -> null
+                TrioState.slotDisabled(1) -> null
+                else -> row.state.slotTypes[1].ifEmpty { fallback }
+            },
+        )
         signal.bars = max(0, reading[0])
         signal.dots = reading[1]
         var height = TrioRenderer.outSignalHeight(a, a.outSignalSize, density, dual)

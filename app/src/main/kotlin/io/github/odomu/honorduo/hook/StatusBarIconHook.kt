@@ -4,7 +4,10 @@ import android.content.res.Resources
 import android.content.res.TypedArray
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -75,6 +78,15 @@ internal object StatusBarIconHook {
 
     private val sWifiCache = ConcurrentHashMap<String, Bitmap>()
     private val sStatusCache = ConcurrentHashMap<String, Bitmap>()
+
+    /**
+     * 状态栏替换图标的光学尺寸校正。
+     *
+     * VPN 原图的墨迹是 58×44、画布 71×60，粗外框几乎占满整高，放进状态栏后比
+     * 同组其它图标（墨迹普遍 44×44 左右）显得偏大。这里按同组视觉尺寸等比缩到
+     * 85%，仍画回原画布，状态栏分配的槽位宽度不变，只收小图案本身。
+     */
+    private val ICON_ARTWORK_SCALE = mapOf("stat_sys_vpn_ic" to 0.85f)
 
     /**
      * Installs resource drawable hooks into the target ClassLoader.
@@ -206,12 +218,39 @@ internal object StatusBarIconHook {
             ze?.let {
                 zip.getInputStream(it).use { input ->
                     val opts = BitmapFactory.Options().apply { inDensity = BITMAP_IN_DENSITY }
-                    BitmapFactory.decodeStream(input, null, opts)?.also { bmp ->
-                        cache[entry] = bmp
+                    BitmapFactory.decodeStream(input, null, opts)?.let { decoded ->
+                        scaleArtwork(decoded, entry).also { scaled ->
+                            cache[entry] = scaled
+                        }
                     }
                 }
             }
         }.getOrNull()
+    }
+
+    /**
+     * 按 [ICON_ARTWORK_SCALE] 把图案等比缩小并重新居中到原画布。
+     *
+     * 画布尺寸保持不变，BitmapDrawable 的固有尺寸就和同组图标一致，状态栏不会
+     * 因为某张图更宽而改变槽位；只有图标的可见墨迹变小。
+     */
+    private fun scaleArtwork(src: Bitmap, entry: String): Bitmap {
+        val scale = ICON_ARTWORK_SCALE[entry] ?: return src
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        // 保持原密度：BitmapDrawable 的固有尺寸按密度换算，画布不变的承诺靠这一行。
+        out.density = src.density
+        val w = src.width * scale
+        val h = src.height * scale
+        val left = (src.width - w) / 2f
+        val top = (src.height - h) / 2f
+        Canvas(out).drawBitmap(
+            src,
+            null,
+            RectF(left, top, left + w, top + h),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
+        src.recycle()
+        return out
     }
 
     /**

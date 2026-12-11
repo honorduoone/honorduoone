@@ -89,8 +89,10 @@ android {
         // 主动补读与诊断行），以及上一版之后的网络检测收敛。
         // 1.1.18（179）：5GA 判定与图标修正、信号点刷新、信号格数三选一、天气取数
         // 与诊断、更新日志弹窗。179 此前只作为本地构建号用过，未对外发布。
-        versionCode = tagVersionCode ?: 179
-        versionName = tagVersionName ?: "1.1.18"
+        // 1.1.19（180）：5A 精确匹配、override 5 归为 5G、VPN 图标缩放、双排/环外
+        // 制式测量一致、搜索命中隐藏行时自动展开。
+        versionCode = tagVersionCode ?: 180
+        versionName = tagVersionName ?: "1.1.19"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }
