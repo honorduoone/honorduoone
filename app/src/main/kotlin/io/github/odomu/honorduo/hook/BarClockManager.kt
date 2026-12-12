@@ -158,10 +158,11 @@ internal object BarClockManager {
                             "draw caption capSize=${renderer.debugCaptionSize} " +
                                 "line=${renderer.debugCaptionLine} h=${native.height}",
                         )
-                        // 时间仍由宿主画：只补偿加宽带来的水平对齐差，垂直方向一点不动。
+                        // 时间仍由宿主画：平移画布只挪位置（补偿加宽的对齐差 + 用户设的
+                        // 水平位移），字号、字重、字宽、字距与文字本身都不变。
                         val save = canvas.save()
                         try {
-                            canvas.translate(renderer.drawDx(native), 0f)
+                            canvas.translate(renderer.drawDx(native) + renderer.timeShift(), 0f)
                             chain.proceed()
                         } finally {
                             canvas.restoreToCount(save)
@@ -478,6 +479,9 @@ internal object BarClockManager {
         private var lunarGap = 0f
         private var rowGap = 0f
 
+        /** 时间自身的水平位移（px）。只挪绘制，不改布局、不改字号。 */
+        private var timeDx = 0f
+
         private var captionSize = 0f
         private var captionLine = 0f
         private var captionWidth = 0f
@@ -545,6 +549,7 @@ internal object BarClockManager {
             val spacing = native.letterSpacing
             val lunarGap = a.clockLunarGap * density
             val rowGap = a.clockRowGap * density
+            val timeDx = a.clockTimeOffsetX * density
             if (this.baseSize == baseSize && this.date == date && this.weekday == weekday &&
                 this.lunar == lunar && this.weatherCondition == condition &&
                 this.weatherTemp == temp && this.weatherStyle == style &&
@@ -553,7 +558,7 @@ internal object BarClockManager {
                 this.lunarColor == lunarColor && this.weatherColor == weatherColor &&
                 this.hostTypeface === face && this.hostScaleX == scaleX &&
                 this.hostLetterSpacing == spacing && this.lunarGap == lunarGap &&
-                this.rowGap == rowGap
+                this.rowGap == rowGap && this.timeDx == timeDx
             ) {
                 return false
             }
@@ -575,6 +580,7 @@ internal object BarClockManager {
             this.hostLetterSpacing = spacing
             this.lunarGap = lunarGap
             this.rowGap = rowGap
+            this.timeDx = timeDx
             return true
         }
 
@@ -642,6 +648,9 @@ internal object BarClockManager {
             val newX = hOffset(native.width - padH, lineW, gravity)
             return (oldX - newX).toFloat()
         }
+
+        /** 用户设定的时间水平位移（px）：时间与附加行一起平移，相对关系不变。 */
+        fun timeShift(): Float = timeDx
 
         private fun lineWidth(native: TextView): Float {
             val layout = native.layout
@@ -775,7 +784,7 @@ internal object BarClockManager {
             if (pieces == 0) return
 
             val innerW = (native.width - padH).toFloat()
-            var x = native.compoundPaddingLeft + (innerW - rowW) / 2f
+            var x = native.compoundPaddingLeft + (innerW - rowW) / 2f + timeDx
 
             if (dtW > 0f) {
                 paint.color = dtDrawColor

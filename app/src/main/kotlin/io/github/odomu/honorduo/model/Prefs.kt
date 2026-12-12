@@ -807,6 +807,7 @@ object Prefs {
     const val KEY_CLOCK_BOTTOM_OFFSET_X = "clock_bottom_offset_x"
     const val KEY_CLOCK_LUNAR_GAP = "clock_lunar_gap"
     const val KEY_CLOCK_ROW_GAP = "clock_row_gap"
+    const val KEY_CLOCK_TIME_OFFSET_X = "clock_time_offset_x"
     const val KEY_CLOCK_LUNAR = "clock_lunar"
     const val KEY_CLOCK_DATE_FORMAT = "clock_date_format"
     const val KEY_CLOCK_WEEKDAY_FORMAT = "clock_weekday_format"
@@ -1434,6 +1435,9 @@ object Prefs {
     const val DEF_CLOCK_LUNAR_GAP = 2
     /** Zero: the two lines are separated by their own line boxes and nothing else. */
     const val DEF_CLOCK_ROW_GAP = 0
+
+    /** 时间自身水平位移，单位 dp；正数向右、负数向左，0 即宿主原位。 */
+    const val DEF_CLOCK_TIME_OFFSET_X = 0
     const val DEF_CLOCK_DATE_FORMAT = CLOCK_DATE_MONTH_DAY
     const val DEF_CLOCK_WEEKDAY_FORMAT = CLOCK_WEEKDAY_ZH_SHORT
     const val DEF_COLOR_CLOCK = 0
@@ -1476,6 +1480,14 @@ object Prefs {
      */
     const val MIN_CLOCK_ROW_GAP = -10
     const val MAX_CLOCK_ROW_GAP = 16
+    /**
+     * 时间水平位移的上下限，单位 dp。
+     *
+     * 上限按手机状态栏的一半宽度留足：左侧时钟要挪到屏幕中间大约需要 150–180dp，
+     * 200 能覆盖常见的 360–420dp 宽屏；下限对称，方便往左回正。
+     */
+    const val MIN_CLOCK_TIME_OFFSET_X = -200
+    const val MAX_CLOCK_TIME_OFFSET_X = 200
 
     /** Font size of the centred network type. */
     const val DEF_TYPE_SIZE = DEF_VALUE_SIZE

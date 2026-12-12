@@ -405,6 +405,8 @@
     <string name="clock_lunar_gap_summary">调整日期与农历之间的间距。</string>
     <string name="clock_row_gap_title">上下间距</string>
     <string name="clock_row_gap_summary">调整时间与日期之间的垂直间距。</string>
+    <string name="clock_time_offset_title">时间水平位置</string>
+    <string name="clock_time_offset_summary">左右移动时间本身，正数向右、负数向左；日期、星期、农历与天气跟着一起走。</string>
     <string name="color_clock_weekday_title">星期颜色</string>
     <string name="color_clock_date_title">日期颜色</string>
     <string name="color_clock_lunar_title">农历颜色</string>
@@ -560,7 +562,7 @@
     <string name="welcome_once">仅关闭一次</string>
 
     <string name="changelog_title">更新日志</string>
-    <string name="changelog_summary">以已发布的 1.1.20 为基准，重启作用域后生效。</string>
+    <string name="changelog_summary">以已发布的 1.1.21 为基准，重启作用域后生效。</string>
     <string name="changelog_restart">重启作用域</string>
     <string name="changelog_later">不再提示</string>
 

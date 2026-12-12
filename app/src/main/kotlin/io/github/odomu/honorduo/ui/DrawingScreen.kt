@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -576,20 +577,23 @@ private fun DrawingStyleSelector(
     val styles = listOf(Prefs.STYLE_RING, Prefs.STYLE_CAPSULE)
     val labels = listOf(R.string.trio_style_ring, R.string.trio_style_capsule)
     val dual = settings.dualSignal
+    // The tile's own sample, re-derived from storage: its switches and layout come from the
+    // other arrangement, everything else from the live one.
+    val live = liveSettingsSource()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         styles.forEachIndexed { index, style ->
             // 双排信号接管信号时，圆环/胶囊两张卡都取消选中：同一块信号只能有一个主人。
             val chosen = !dual && settings.mergeIcons && settings.trioStyle == style
-            val sample = remember(style, settings) {
-                settings.withComponentsFrom(snapshotForStyle(style), style)
-            }
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                 .background(if (chosen) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.surfaceContainerHigh)
                 .border(if (chosen) 2.dp else 0.dp, if (chosen) MiuixTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp))
                 .semantics { selected = chosen }
                 .clickable(enabled = settings.enabled, role = Role.RadioButton) { onSelect(style) }
                 .padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                DrawingSmallPreview(sample, scene, dark, Modifier.fillMaxWidth().height(72.dp))
+                DrawingSmallPreview(
+                    settings, scene, dark, Modifier.fillMaxWidth().height(72.dp),
+                    liveSettings = { live().withComponentsFrom(snapshotForStyle(style), style) },
+                )
                 Text(stringResource(labels[index]), style = MiuixTheme.textStyles.footnote1,
                     modifier = Modifier.padding(top = 4.dp),
                     color = if (chosen) MiuixTheme.colorScheme.onPrimaryContainer else MiuixTheme.colorScheme.onSurface)
@@ -605,13 +609,29 @@ private fun DrawingStyleSelector(
     Spacer(Modifier.height(18.dp))
 }
 
+/**
+ * What the settings are *now*, for a cell that must not depend on being recomposed.
+ *
+ * Every preview is an `AndroidView`, and a cell only repaints when its snapshot is pushed
+ * into it. Handing the cell a reader instead means a local edit repaints it even when the
+ * sheet it sits in is not composed again - see `TrioPreviewView.setLiveUpdate`.
+ */
+@Composable
+private fun liveSettingsSource(): () -> TrioSettings {
+    val context = LocalContext.current.applicationContext
+    val repository = remember(context) { SettingsRepository(context) }
+    return remember(repository) { { repository.read() } }
+}
+
 @Composable
 private fun DrawingSmallPreview(
     settings: TrioSettings, scene: PreviewScene, dark: Boolean, modifier: Modifier,
     outType: Boolean = false, outSignal: Boolean = false,
+    liveSettings: (() -> TrioSettings)? = null,
 ) {
-    AndroidView(modifier = modifier, factory = { TrioPreviewView(it) }, update = { view ->
-        view.setSettings(settings)
+    val live = liveSettings ?: liveSettingsSource()
+    val apply: (TrioPreviewView) -> Unit = { view ->
+        view.setSettings(live())
         view.setOutTypeOnly(outType)
         view.setOutSignalOnly(outSignal)
         view.setHighlight(null)
@@ -619,7 +639,17 @@ private fun DrawingSmallPreview(
         view.setForeground(if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
         view.setState(scene.level, scene.charging, scene.quickCharging, scene.powerSave,
             scene.low, scene.wifiLevel, MOBILE_LEVEL, scene.previewSlots, PREVIEW_TYPE)
-    })
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { TrioPreviewView(it) },
+        update = { view ->
+            // The cell re-applies this itself on a settings write, so it has to hold the
+            // newest one; without this it would keep repainting with a stale `dark`/scene.
+            view.setLiveUpdate(apply)
+            apply(view)
+        },
+    )
 }
 
 /**
@@ -652,7 +682,7 @@ internal fun DrawingSettingsPreview(
         // A released piece is previewed on its own, not inside the glyph.
         val released = releasedPart(part, settings)
         if (released != 0) {
-            DrawingPartPreview(settings, released, dark,
+            DrawingPartPreview(released, dark,
                 Modifier.fillMaxWidth().height(92.dp).clip(shape))
             return
         }
@@ -697,10 +727,12 @@ private fun releasedPart(part: TrioSettingsPart, settings: TrioSettings): Int {
  */
 @Composable
 private fun DrawingPartPreview(
-    settings: TrioSettings, part: Int, dark: Boolean, modifier: Modifier,
+    part: Int, dark: Boolean, modifier: Modifier,
+    liveSettings: (() -> TrioSettings)? = null,
 ) {
-    AndroidView(modifier = modifier, factory = { TrioPreviewView(it) }, update = { view ->
-        view.setSettings(settings)
+    val live = liveSettings ?: liveSettingsSource()
+    val apply: (TrioPreviewView) -> Unit = { view ->
+        view.setSettings(live())
         view.setOutTypeOnly(false)
         view.setOutSignalOnly(false)
         view.setPartOnly(part)
@@ -718,7 +750,15 @@ private fun DrawingPartPreview(
             // The type sample needs the label it draws; the other released pieces do not.
             mobileType = if (part == Prefs.PART_TYPE) PREVIEW_TYPE else null,
         )
-    })
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { TrioPreviewView(it) },
+        update = { view ->
+            view.setLiveUpdate(apply)
+            apply(view)
+        },
+    )
 }
 
 /**
@@ -1427,6 +1467,22 @@ private fun DrawingGlyph(
     val currentEdit = rememberUpdatedState(onEditZone)
     val currentBattery = rememberUpdatedState(onEditBattery)
     val currentAppearance = rememberUpdatedState(onEditAppearance)
+    // The big glyph is the page's own preview of the same settings the sheet edits, so it
+    // follows the settings file too - a write from the open sheet repaints it at once.
+    val live = liveSettingsSource()
+    val apply: (TrioPreviewView) -> Unit = { view ->
+        view.setSettings(live())
+        view.setOutTypeOnly(false)
+        view.setOutSignalOnly(false)
+        view.setPreviewBackground(if (dark) 0xFF1C1B1F.toInt() else 0xFFF2F2F7.toInt())
+        view.setForeground(if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
+        view.setHighlight(pressed)
+        view.setState(
+            scene.level, scene.charging, scene.quickCharging, scene.powerSave,
+            scene.low, scene.wifiLevel, MOBILE_LEVEL,
+            scene.previewSlots, PREVIEW_TYPE,
+        )
+    }
 
     // The view the gestures interrogate. A plain holder rather than a MutableState.
     val holder = remember { arrayOfNulls<TrioPreviewView>(1) }
@@ -1470,17 +1526,8 @@ private fun DrawingGlyph(
                 TrioPreviewView(context).also { holder[0] = it }
             },
             update = { view ->
-                view.setSettings(settings)
-                view.setOutTypeOnly(false)
-                view.setOutSignalOnly(false)
-                view.setPreviewBackground(if (dark) 0xFF1C1B1F.toInt() else 0xFFF2F2F7.toInt())
-                view.setForeground(if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
-                view.setHighlight(pressed)
-                view.setState(
-                    scene.level, scene.charging, scene.quickCharging, scene.powerSave,
-                    scene.low, scene.wifiLevel, MOBILE_LEVEL,
-                    scene.previewSlots, PREVIEW_TYPE,
-                )
+                view.setLiveUpdate(apply)
+                apply(view)
             },
         )
     }

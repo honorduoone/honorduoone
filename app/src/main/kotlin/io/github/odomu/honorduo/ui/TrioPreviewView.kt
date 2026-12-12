@@ -13,10 +13,12 @@ package io.github.odomu.honorduo.ui
 
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.Looper
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.graphics.withSave
@@ -57,6 +59,47 @@ class TrioPreviewView @JvmOverloads constructor(
     private val guidePoint = FloatArray(2)
 
     private var settings: TrioSettings = TrioSettings.defaults()
+
+    /**
+     * Re-applies this cell from the freshest settings, or `null` when it is only ever
+     * driven by composition.
+     *
+     * Set by every settings preview. The sheets these cells live in are hosted by
+     * Miuix's popup host, so a write can land without this view's `AndroidView` update
+     * being applied again; the cell then keeps painting the snapshot it was born with
+     * and only catches up when the sheet is rebuilt, which reads as "the preview does
+     * not follow the slider until I re-enter". With this callback the cell follows the
+     * settings file itself, so a local edit repaints it whether or not recomposition
+     * reaches it.
+     */
+    private var liveUpdate: ((TrioPreviewView) -> Unit)? = null
+
+    /** The file every local settings write lands in - see [liveUpdate]. */
+    private val settingsFile: SharedPreferences
+        get() = context.applicationContext.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        val apply = liveUpdate ?: return@OnSharedPreferenceChangeListener
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply(this)
+        } else {
+            // Draw state is touched by the callback, so a write from another thread still
+            // repaints on the main thread rather than in the middle of a draw.
+            post { apply(this) }
+        }
+    }
+
+    /**
+     * Key of the clock sample text currently published to [TrioState].
+     *
+     * The date/weekday/lunar strings are read back out of [TrioState] by the renderer, so
+     * they are published right before each draw from *this* view's snapshot. Publishing
+     * them once per `setSettings` made every cell on screen share one set of strings: the
+     * last cell configured decided what the others drew, so a cell could show another
+     * snapshot's date format until its sheet was rebuilt.
+     */
+    private var clockSampleKey = Long.MIN_VALUE
+
     private var level = 72
     private var charging = false
     private var quickCharging = false
@@ -95,18 +138,56 @@ class TrioPreviewView @JvmOverloads constructor(
 
     fun setSettings(value: TrioSettings?) {
         settings = value ?: TrioSettings.defaults()
-        TrioState.sClockText = "00:01"
-        TrioState.sClockBarText = "00:01"
-        val today = java.util.Calendar.getInstance().time
-        TrioState.sClockDate = ClockTicker.formatDate(today, settings.clockDateFormat)
-        TrioState.sClockWeekday = ClockTicker.formatWeekday(today, settings.clockWeekdayFormat)
-        TrioState.sClockLunar = ClockTicker.formatLunar(today)
         TrioState.sChargePowerW = PREVIEW_POWER_W
         // A frame rate to draw: the preview has no ticker of its own, and a reading that
         // previews blank would look broken rather than switched off.
         TrioState.sFps = PREVIEW_FPS
         TrioState.sBatteryTempC = PREVIEW_TEMP_C
         invalidate()
+    }
+
+    /**
+     * Registers the callback that re-applies this cell from the freshest settings.
+     *
+     * See [liveUpdate]: the cell repaints on every local settings write on its own, so a
+     * preview cannot be left showing an older snapshot than the row that wrote it.
+     */
+    fun setLiveUpdate(apply: ((TrioPreviewView) -> Unit)?) {
+        liveUpdate = apply
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        settingsFile.registerOnSharedPreferenceChangeListener(settingsListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        settingsFile.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * Publishes the fixed clock sample, and the strings derived from this snapshot.
+     *
+     * Called from [onDraw] rather than from `setSettings` so the text always belongs to the
+     * snapshot being drawn; the key keeps that to one formatting pass per change instead of
+     * one per frame while an animation is running.
+     */
+    private fun publishClockSample() {
+        val day = System.currentTimeMillis() / MILLIS_PER_DAY
+        val key = day * 1_000_003L +
+            ((settings.clockDateFormat * 31 + settings.clockWeekdayFormat) * 31 +
+                (if (settings.clockLunar) 1 else 0) * 2 +
+                (if (settings.clockWeather) 1 else 0)).toLong()
+        if (key == clockSampleKey) return
+        clockSampleKey = key
+        // A fixed time: the preview has no ticker, and a blank clock would look broken.
+        TrioState.sClockText = "00:01"
+        TrioState.sClockBarText = "00:01"
+        val today = java.util.Calendar.getInstance().time
+        TrioState.sClockDate = ClockTicker.formatDate(today, settings.clockDateFormat)
+        TrioState.sClockWeekday = ClockTicker.formatWeekday(today, settings.clockWeekdayFormat)
+        TrioState.sClockLunar = ClockTicker.formatLunar(today)
     }
 
     fun setState(
@@ -199,6 +280,7 @@ class TrioPreviewView @JvmOverloads constructor(
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
+        publishClockSample()
 
         // Rounded, not a plain rect.
         background.style = Paint.Style.FILL
@@ -395,6 +477,9 @@ class TrioPreviewView @JvmOverloads constructor(
 
         /** The frame rate the preview draws; the status bar's own is sampled there. */
         private const val PREVIEW_FPS = 120
+
+        /** Day length, for the key that refreshes the sample's date at midnight. */
+        private const val MILLIS_PER_DAY = 86_400_000L
 
         /** The transform the editor hit-tests with; see [TrioZones.viewTransform]. */
         @JvmStatic

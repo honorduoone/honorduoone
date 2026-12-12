@@ -337,6 +337,12 @@ class SettingsRepository(context: Context) {
     fun setClockBottomOffsetX(value: Int) = writeInt(Prefs.KEY_CLOCK_BOTTOM_OFFSET_X, value)
     fun setClockLunarGap(value: Int) = writeInt(Prefs.KEY_CLOCK_LUNAR_GAP, value)
     fun setClockRowGap(value: Int) = writeInt(Prefs.KEY_CLOCK_ROW_GAP, value)
+
+    /** 时间自身水平位移（dp），只影响绘制位置，不改布局与字号。 */
+    fun setClockTimeOffsetX(value: Int) = writeInt(
+        Prefs.KEY_CLOCK_TIME_OFFSET_X,
+        Prefs.clamp(value, Prefs.MIN_CLOCK_TIME_OFFSET_X, Prefs.MAX_CLOCK_TIME_OFFSET_X),
+    )
     fun setClockLunar(value: Boolean) = writeBoolean(Prefs.KEY_CLOCK_LUNAR, value)
     fun setClockDateFormat(value: Int) = writeInt(Prefs.KEY_CLOCK_DATE_FORMAT, value)
     fun setClockWeekdayFormat(value: Int) = writeInt(Prefs.KEY_CLOCK_WEEKDAY_FORMAT, value)
@@ -650,6 +656,7 @@ class SettingsRepository(context: Context) {
             prefs.putInt(Prefs.KEY_CLOCK_BOTTOM_OFFSET_X, snapshot.clockBottomOffsetX)
             prefs.putInt(Prefs.KEY_CLOCK_LUNAR_GAP, snapshot.clockLunarGap)
             prefs.putInt(Prefs.KEY_CLOCK_ROW_GAP, snapshot.clockRowGap)
+            prefs.putInt(Prefs.KEY_CLOCK_TIME_OFFSET_X, snapshot.clockTimeOffsetX)
             prefs.putBoolean(Prefs.KEY_CLOCK_LUNAR, snapshot.clockLunar)
             prefs.putInt(Prefs.KEY_CLOCK_DATE_FORMAT, snapshot.clockDateFormat)
             prefs.putInt(Prefs.KEY_CLOCK_WEEKDAY_FORMAT, snapshot.clockWeekdayFormat)

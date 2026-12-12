@@ -353,6 +353,8 @@
     <string name="clock_lunar_gap_summary">Spacing between date and lunar calendar.</string>
     <string name="clock_row_gap_title">Row spacing</string>
     <string name="clock_row_gap_summary">Vertical spacing between top row and bottom row.</string>
+    <string name="clock_time_offset_title">Time position</string>
+    <string name="clock_time_offset_summary">Moves the time itself left or right; date, weekday, lunar and weather follow it.</string>
 
     <string name="clock_weight_title">Overall clock weight</string>
     <string name="clock_weight_summary">The default is 600 and the slider covers 100–900.</string>
@@ -562,7 +564,7 @@
     <string name="welcome_once">Close once</string>
 
     <string name="changelog_title">What\'s new</string>
-    <string name="changelog_summary">Changes since the published 1.1.20. Restart the scope to apply them.</string>
+    <string name="changelog_summary">Changes since the published 1.1.21. Restart the scope to apply them.</string>
     <string name="changelog_restart">Restart scope</string>
     <string name="changelog_later">Don\'t show again</string>
 

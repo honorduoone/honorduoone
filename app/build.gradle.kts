@@ -95,8 +95,10 @@ android {
         // 1.1.21（182）：移除「显示秒」；状态栏时钟的时间改回系统原生绘制，
         // 日期/星期/农历/天气改为时间上方的附加行且不再改变时间；收起控制中心
         // 不再闪烁；「上下间距」下限放宽到 -10dp；搜索修正尺寸行的跳转目标。
-        versionCode = tagVersionCode ?: 182
-        versionName = tagVersionName ?: "1.1.21"
+        // 1.1.22（183）：新增「时间水平位置」（-200~200dp，只平移绘制）；设置页
+        // 预览跟随设置文件实时刷新，预览里的日期/星期/农历按各自快照发布。
+        versionCode = tagVersionCode ?: 183
+        versionName = tagVersionName ?: "1.1.22"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

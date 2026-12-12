@@ -440,6 +440,9 @@ class TrioSettings {
     @JvmField var clockBottomOffsetX = Prefs.DEF_CLOCK_BOTTOM_OFFSET_X
     @JvmField var clockLunarGap = Prefs.DEF_CLOCK_LUNAR_GAP
     @JvmField var clockRowGap = Prefs.DEF_CLOCK_ROW_GAP
+
+    /** 时间自身水平位移，单位 dp；见 [Prefs.KEY_CLOCK_TIME_OFFSET_X]。 */
+    @JvmField var clockTimeOffsetX = Prefs.DEF_CLOCK_TIME_OFFSET_X
     @JvmField
     var clockLunar = Prefs.DEF_CLOCK_LUNAR
     @JvmField
@@ -580,6 +583,7 @@ class TrioSettings {
             clockBottomOffsetX = Prefs.DEF_CLOCK_BOTTOM_OFFSET_X
             clockLunarGap = Prefs.DEF_CLOCK_LUNAR_GAP
             clockRowGap = Prefs.DEF_CLOCK_ROW_GAP
+            clockTimeOffsetX = Prefs.DEF_CLOCK_TIME_OFFSET_X
             clockLunar = Prefs.DEF_CLOCK_LUNAR
             clockDateFormat = Prefs.DEF_CLOCK_DATE_FORMAT
             clockWeekdayFormat = Prefs.DEF_CLOCK_WEEKDAY_FORMAT
@@ -844,6 +848,7 @@ class TrioSettings {
             s.clockBottomOffsetX = Prefs.clamp(p.getInt(Prefs.KEY_CLOCK_BOTTOM_OFFSET_X, Prefs.DEF_CLOCK_BOTTOM_OFFSET_X), Prefs.MIN_CLOCK_OFFSET, Prefs.MAX_CLOCK_OFFSET)
             s.clockLunarGap = Prefs.clamp(p.getInt(Prefs.KEY_CLOCK_LUNAR_GAP, Prefs.DEF_CLOCK_LUNAR_GAP), Prefs.MIN_CLOCK_LUNAR_GAP, Prefs.MAX_CLOCK_LUNAR_GAP)
             s.clockRowGap = Prefs.clamp(p.getInt(Prefs.KEY_CLOCK_ROW_GAP, Prefs.DEF_CLOCK_ROW_GAP), Prefs.MIN_CLOCK_ROW_GAP, Prefs.MAX_CLOCK_ROW_GAP)
+            s.clockTimeOffsetX = Prefs.clamp(p.getInt(Prefs.KEY_CLOCK_TIME_OFFSET_X, Prefs.DEF_CLOCK_TIME_OFFSET_X), Prefs.MIN_CLOCK_TIME_OFFSET_X, Prefs.MAX_CLOCK_TIME_OFFSET_X)
             s.clockLunar = p.getBoolean(Prefs.KEY_CLOCK_LUNAR, Prefs.DEF_CLOCK_LUNAR)
             s.clockDateFormat = p.getInt(Prefs.KEY_CLOCK_DATE_FORMAT, Prefs.DEF_CLOCK_DATE_FORMAT)
             s.clockWeekdayFormat = p.getInt(Prefs.KEY_CLOCK_WEEKDAY_FORMAT, Prefs.DEF_CLOCK_WEEKDAY_FORMAT)
@@ -1228,6 +1233,7 @@ class TrioSettings {
             s.clockBottomOffsetX = Prefs.clamp(bundle.getInt(Prefs.KEY_CLOCK_BOTTOM_OFFSET_X, Prefs.DEF_CLOCK_BOTTOM_OFFSET_X), Prefs.MIN_CLOCK_OFFSET, Prefs.MAX_CLOCK_OFFSET)
             s.clockLunarGap = Prefs.clamp(bundle.getInt(Prefs.KEY_CLOCK_LUNAR_GAP, Prefs.DEF_CLOCK_LUNAR_GAP), Prefs.MIN_CLOCK_LUNAR_GAP, Prefs.MAX_CLOCK_LUNAR_GAP)
             s.clockRowGap = Prefs.clamp(bundle.getInt(Prefs.KEY_CLOCK_ROW_GAP, Prefs.DEF_CLOCK_ROW_GAP), Prefs.MIN_CLOCK_ROW_GAP, Prefs.MAX_CLOCK_ROW_GAP)
+            s.clockTimeOffsetX = Prefs.clamp(bundle.getInt(Prefs.KEY_CLOCK_TIME_OFFSET_X, Prefs.DEF_CLOCK_TIME_OFFSET_X), Prefs.MIN_CLOCK_TIME_OFFSET_X, Prefs.MAX_CLOCK_TIME_OFFSET_X)
             s.clockLunar = bundle.getBoolean(Prefs.KEY_CLOCK_LUNAR, Prefs.DEF_CLOCK_LUNAR)
             s.clockDateFormat = bundle.getInt(Prefs.KEY_CLOCK_DATE_FORMAT, Prefs.DEF_CLOCK_DATE_FORMAT)
             s.clockWeekdayFormat = bundle.getInt(Prefs.KEY_CLOCK_WEEKDAY_FORMAT, Prefs.DEF_CLOCK_WEEKDAY_FORMAT)
@@ -1692,6 +1698,7 @@ class TrioSettings {
         s.clockBottomOffsetX = clockBottomOffsetX
         s.clockLunarGap = clockLunarGap
         s.clockRowGap = clockRowGap
+        s.clockTimeOffsetX = clockTimeOffsetX
         s.clockLunar = clockLunar
         s.clockDateFormat = clockDateFormat
         s.clockWeekdayFormat = clockWeekdayFormat
@@ -1862,6 +1869,7 @@ class TrioSettings {
             Prefs.KEY_CLOCK_BOTTOM_OFFSET_X -> clockBottomOffsetX = src.clockBottomOffsetX
             Prefs.KEY_CLOCK_LUNAR_GAP -> clockLunarGap = src.clockLunarGap
             Prefs.KEY_CLOCK_ROW_GAP -> clockRowGap = src.clockRowGap
+            Prefs.KEY_CLOCK_TIME_OFFSET_X -> clockTimeOffsetX = src.clockTimeOffsetX
             Prefs.KEY_CLOCK_LUNAR -> clockLunar = src.clockLunar
             Prefs.KEY_CLOCK_DATE_FORMAT -> clockDateFormat = src.clockDateFormat
             Prefs.KEY_CLOCK_WEEKDAY_FORMAT -> clockWeekdayFormat = src.clockWeekdayFormat
@@ -2031,6 +2039,7 @@ class TrioSettings {
         putInt(Prefs.KEY_CLOCK_BOTTOM_OFFSET_X, clockBottomOffsetX)
         putInt(Prefs.KEY_CLOCK_LUNAR_GAP, clockLunarGap)
         putInt(Prefs.KEY_CLOCK_ROW_GAP, clockRowGap)
+        putInt(Prefs.KEY_CLOCK_TIME_OFFSET_X, clockTimeOffsetX)
         putBoolean(Prefs.KEY_CLOCK_LUNAR, clockLunar)
         putInt(Prefs.KEY_CLOCK_DATE_FORMAT, clockDateFormat)
         putInt(Prefs.KEY_CLOCK_WEEKDAY_FORMAT, clockWeekdayFormat)
@@ -2191,6 +2200,7 @@ class TrioSettings {
             clockBottomOffsetX == other.clockBottomOffsetX &&
             clockLunarGap == other.clockLunarGap &&
             clockRowGap == other.clockRowGap &&
+            clockTimeOffsetX == other.clockTimeOffsetX &&
             clockLunar == other.clockLunar &&
             clockDateFormat == other.clockDateFormat &&
             clockWeekdayFormat == other.clockWeekdayFormat &&

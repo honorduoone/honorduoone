@@ -258,6 +258,19 @@ internal fun geometrySliders(): List<SliderSpec> {
             enabled = { true },
             suffix = "dp",
         ),
+        // 时间本身的位置：只挪绘制，不动字号与布局，上下两行与附加行跟着一起走。
+        SliderSpec(
+            group = GeometryGroup.Text,
+            part = TrioZones.Part.CLOCK,
+            min = Prefs.MIN_CLOCK_TIME_OFFSET_X,
+            max = Prefs.MAX_CLOCK_TIME_OFFSET_X,
+            read = { it.clockTimeOffsetX },
+            write = { r, v -> r.setClockTimeOffsetX(v) },
+            titleRes = { R.string.clock_time_offset_title },
+            summaryRes = { R.string.clock_time_offset_summary },
+            enabled = { true },
+            suffix = "dp",
+        ),
         SliderSpec(
             group = GeometryGroup.Text,
             part = TrioZones.Part.CLOCK,

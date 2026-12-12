@@ -284,6 +284,7 @@ class TrioAppearance(c: TrioSettings) {
     @JvmField val clockBottomOffsetX: Int = c.clockBottomOffsetX
     @JvmField val clockLunarGap: Int = c.clockLunarGap
     @JvmField val clockRowGap: Int = c.clockRowGap
+    @JvmField val clockTimeOffsetX: Int = c.clockTimeOffsetX
     @JvmField val clockLunar: Boolean = c.clockLunar
     @JvmField val clockDateFormat: Int = c.clockDateFormat
     @JvmField val clockWeekdayFormat: Int = c.clockWeekdayFormat
