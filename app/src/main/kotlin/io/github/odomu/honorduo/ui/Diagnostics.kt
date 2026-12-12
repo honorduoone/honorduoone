@@ -33,6 +33,9 @@ internal data class DiagnosticsData(
     val device: List<DiagRow>,
     val module: List<DiagRow>,
     val framework: List<DiagRow>,
+    val selfCheck: List<DiagRow>,
+    val appStatus: List<DiagRow>,
+    val status: List<String>,
     val hooks: List<DiagHook>,
     val stacked: List<String>,
     val logs: List<String>,
@@ -110,6 +113,9 @@ internal class ModuleDiagnostics(
         running.filter { it.processName != SYSTEMUI }.forEach {
             framework += DiagRow(it.processName, "PID ${it.pid} · ${it.state} · v${it.loadedVersionCode}")
         }
+        snapshot[HookReport.KEY_HOOK_SUMMARY]?.takeIf { it.isNotBlank() }?.let {
+            framework += DiagRow(str(R.string.diag_label_hook_summary), it)
+        }
         framework += DiagRow(
             str(R.string.diag_label_signal),
             snapshot[HookReport.KEY_SIGNAL]?.takeIf { it.isNotBlank() }
@@ -125,11 +131,168 @@ internal class ModuleDiagnostics(
             device = device,
             module = module,
             framework = framework,
+            selfCheck = selfCheckRows(snapshot, systemUi?.pid),
+            appStatus = appStatusRows(),
+            status = statusLines(snapshot[HookReport.KEY_STATUS]),
             hooks = parseHooks(snapshot[HookReport.KEY_HOOKS]),
             stacked = snapshot[HookReport.KEY_STACKED].toLines(),
             logs = snapshot[HookReport.KEY_LOGS].toLines(),
             generatedAt = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * 快照自检：格式、PID、版本、写入时间是否与当前进程一致。
+     *
+     * SystemUI 重启后由新进程立刻重写快照，所以「PID 不一致」基本等同于新进程没能
+     * 写进来；「版本不一致」则是模块更新了但 SystemUI 还跑着旧代码，两者都要看到。
+     */
+    private fun selfCheckRows(
+        snapshot: Map<String, String>,
+        livePid: Int?,
+    ): List<DiagRow> {
+        val rows = ArrayList<DiagRow>(4)
+        val format = snapshot[HookReport.KEY_FORMAT]
+        rows += DiagRow(
+            str(R.string.diag_label_snapshot_format),
+            when {
+                format == null -> str(R.string.diag_snapshot_missing)
+                format == HookReport.FORMAT -> str(R.string.diag_snapshot_ok)
+                else -> str(R.string.diag_snapshot_format_mismatch, format, HookReport.FORMAT)
+            },
+        )
+        val snapPid = snapshot[HookReport.KEY_PID]?.toIntOrNull()
+        rows += DiagRow(
+            str(R.string.diag_label_snapshot_pid),
+            when {
+                snapPid == null -> str(R.string.diag_snapshot_missing)
+                livePid == null -> str(R.string.diag_snapshot_pid_dead, snapPid.toString())
+                livePid == snapPid -> str(R.string.diag_snapshot_pid_ok, snapPid.toString())
+                else -> str(R.string.diag_snapshot_pid_mismatch, snapPid.toString(), livePid.toString())
+            },
+        )
+        val installed = snapshot[HookReport.KEY_INSTALLED]
+        val current = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        rows += DiagRow(
+            str(R.string.diag_label_snapshot),
+            when {
+                installed.isNullOrBlank() -> str(R.string.diag_snapshot_missing)
+                installed == current -> str(R.string.diag_snapshot_ok)
+                else -> str(R.string.diag_snapshot_version_mismatch, installed, current)
+            },
+        )
+        val stamp = snapshot[HookReport.KEY_STAMP]?.toLongOrNull()
+        rows += DiagRow(
+            str(R.string.diag_label_snapshot_age),
+            if (stamp == null || stamp <= 0L) {
+                str(R.string.diag_snapshot_missing)
+            } else {
+                "${formatTime(stamp)} · ${ageText(stamp)}"
+            },
+        )
+        return rows
+    }
+
+    /** 应用侧状态：配置同步、更新日志判定、冲突检测、配置导入。 */
+    private fun appStatusRows(): List<DiagRow> {
+        val rows = ArrayList<DiagRow>(4)
+
+        val sync = StringBuilder()
+        sync.append(str(if (service != null) R.string.diag_sync_bound else R.string.diag_sync_unbound))
+        if (ConfigSyncState.lastPushAt > 0L) {
+            sync.append(" · ")
+            sync.append(
+                str(if (ConfigSyncState.lastPushOk) R.string.diag_sync_ok else R.string.diag_sync_fail),
+            )
+            sync.append(' ').append(formatTime(ConfigSyncState.lastPushAt))
+            if (!ConfigSyncState.lastPushOk && ConfigSyncState.lastPushDetail.isNotBlank()) {
+                sync.append(" · ").append(ConfigSyncState.lastPushDetail)
+            }
+        } else {
+            sync.append(" · ").append(str(R.string.diag_sync_never))
+        }
+        rows += DiagRow(str(R.string.diag_label_sync), sync.toString())
+
+        val handled = ChangelogGate.handledVersionCode(context)
+        val pending = ChangelogGate.willPrompt(context)
+        rows += DiagRow(
+            str(R.string.diag_label_changelog),
+            buildString {
+                append(
+                    if (handled < 0) str(R.string.diag_changelog_unset)
+                    else str(R.string.diag_changelog_handled, handled.toString()),
+                )
+                append(" · ")
+                append(
+                    str(
+                        if (pending) R.string.diag_changelog_pending_yes
+                        else R.string.diag_changelog_pending_no,
+                    ),
+                )
+            },
+        )
+
+        rows += DiagRow(
+            str(R.string.diag_label_conflict),
+            buildString {
+                when {
+                    ConflictScanner.lastScanAt <= 0L ->
+                        append(str(R.string.diag_conflict_never))
+                    !ConflictScanner.lastScanOk ->
+                        append(str(R.string.diag_conflict_failed, ConflictScanner.lastScanDetail))
+                    ConflictScanner.lastScanFound == 0 ->
+                        append(str(R.string.diag_conflict_empty))
+                    else -> append(
+                        str(
+                            R.string.diag_conflict_found,
+                            ConflictScanner.lastScanFound.toString(),
+                            ConflictScanner.lastScanDetail,
+                        ),
+                    )
+                }
+                if (ConflictScanner.lastScanAt > 0L) {
+                    append(" · ").append(formatTime(ConflictScanner.lastScanAt))
+                }
+            },
+        )
+
+        rows += DiagRow(
+            str(R.string.diag_label_import),
+            when {
+                ConfigSyncState.lastImportAt <= 0L -> str(R.string.diag_import_never)
+                ConfigSyncState.lastImportOk ->
+                    str(R.string.diag_import_ok, ConfigSyncState.lastImportCount.toString()) +
+                        " · " + formatTime(ConfigSyncState.lastImportAt)
+                else -> str(R.string.diag_import_failed, ConfigSyncState.lastImportDetail) +
+                    " · " + formatTime(ConfigSyncState.lastImportAt)
+            },
+        )
+        return rows
+    }
+
+    /** SystemUI 侧低频状态快照：`section=value` 逐行，标签换成本地化名字。 */
+    private fun statusLines(text: String?): List<String> = text.toLines().map { line ->
+        val section = line.substringBefore('=', "").trim()
+        if (section.isEmpty()) line else "${statusLabel(section)} · ${line.substringAfter('=')}"
+    }
+
+    private fun statusLabel(section: String): String = when (section) {
+        "wifi" -> str(R.string.diag_status_wifi)
+        "battery" -> str(R.string.diag_status_battery)
+        "rows" -> str(R.string.diag_status_rows)
+        "icons" -> str(R.string.diag_status_icons)
+        "weather" -> str(R.string.diag_status_weather)
+        else -> section
+    }
+
+    /** 时间戳距今的粗粒度描述；诊断只看「几分钟前 / 几小时前」。 */
+    private fun ageText(stamp: Long): String {
+        val minutes = (System.currentTimeMillis() - stamp).coerceAtLeast(0L) / 60_000L
+        return when {
+            minutes < 1L -> str(R.string.diag_age_now)
+            minutes < 60L -> str(R.string.diag_age_minutes, minutes.toString())
+            else -> str(R.string.diag_age_hours, (minutes / 60L).toString())
+        }
     }
 
     fun exportText(data: DiagnosticsData): String {
@@ -146,6 +309,16 @@ internal class ModuleDiagnostics(
         block(str(R.string.diag_section_device), data.device)
         block(str(R.string.diag_section_module), data.module)
         block(str(R.string.diag_section_framework), data.framework)
+        block(str(R.string.diag_section_selfcheck), data.selfCheck)
+        block(str(R.string.diag_section_app), data.appStatus)
+
+        sb.append("[").append(str(R.string.diag_section_status)).append("]\n")
+        if (data.status.isEmpty()) {
+            sb.append(str(R.string.diag_status_empty)).append('\n')
+        } else {
+            data.status.forEach { sb.append(it).append('\n') }
+        }
+        sb.append('\n')
 
         sb.append("[").append(str(R.string.diag_section_hooks)).append("]\n")
         if (data.hooks.isEmpty()) {

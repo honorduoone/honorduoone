@@ -83,6 +83,14 @@ internal enum class TrioSettingsPart(val part: TrioZones.Part?, val labelRes: In
     Traffic(TrioZones.Part.TRAFFIC, R.string.show_traffic_title),
     BtBattery(TrioZones.Part.BT_BATTERY, R.string.show_bt_battery_title),
     Shade(null, R.string.drawing_part_shade),
+    /**
+     * 调试项的分区归属。
+     *
+     * 这些行直接画在「关于 → 调试」卡片里，没有自己的弹层；这个条目存在，是为了让
+     * 绘制碰撞盒与形变调试进度从外观分区里移出去，同时搜索仍能从同一张表找到它们
+     * （见 SettingsSearchResults 对 Debug 的跳转）。
+     */
+    Debug(null, R.string.group_debug),
     ;
 
     companion object {
@@ -92,10 +100,16 @@ internal enum class TrioSettingsPart(val part: TrioZones.Part?, val labelRes: In
          * SIM 1 and SIM 2 have no card of their own any more, so they resolve to the
          * signal card: tapping either card's ink on the preview opens the one sheet that
          * offers both switches.
+         *
+         * 功率、温度、运行时长与刷新率同理：它们是排布页里能单独摆放的读数件，
+         * 但开关都住在「实时读数」卡里，没有自己的卡。原先这里返回 null，点排布
+         * 顺序里的铅笔或预览里的这四个字都没有反应；现在统一落到那张卡。
          */
         fun of(part: TrioZones.Part?): TrioSettingsPart? = when (part) {
             null -> null
             TrioZones.Part.SIM_1, TrioZones.Part.SIM_2 -> Mobile
+            TrioZones.Part.POWER, TrioZones.Part.TEMP,
+            TrioZones.Part.RUNNING, TrioZones.Part.FPS -> Readouts
             else -> entries.firstOrNull { it.part == part }
         }
     }
@@ -394,6 +408,8 @@ internal fun geometrySliders(): List<SliderSpec> {
             // Gated on the bolt's own switch ("show a bolt while charging"), not on drawsBolt().
             enabled = { it.boltWanted },
             suffix = "%",
+            // 这一行同时出现在电池卡与闪电卡；搜索指向电池卡，因为闪电开关现在也在那里。
+            editorOwner = TrioSettingsPart.Battery,
         ),
         SliderSpec(
             group = GeometryGroup.Type,
@@ -409,6 +425,7 @@ internal fun geometrySliders(): List<SliderSpec> {
             // switched off is not a choice, so the row is absent rather than greyed out.
             enabled = { it.boltAnimates() },
             suffix = "%",
+            editorOwner = TrioSettingsPart.Battery,
         ),
         /**
          * The ring's level-dot size - one row for both the top and the bottom row.
@@ -709,7 +726,7 @@ internal fun geometrySliders(): List<SliderSpec> {
             min = -1,
             max = Prefs.MAX_TRIO_MORPH_DEBUG,
             read = { it.trioMorphDebug },
-            editorOwner = TrioSettingsPart.Appearance,
+            editorOwner = TrioSettingsPart.Debug,
             write = { r, v -> r.setTrioMorphDebug(v) },
             titleRes = { R.string.trio_morph_debug_title },
             summaryRes = { R.string.trio_morph_debug_summary },
@@ -738,8 +755,12 @@ internal fun slidersForEditor(part: TrioSettingsPart): List<SliderSpec> = when (
     TrioSettingsPart.Appearance, TrioSettingsPart.Battery, TrioSettingsPart.Readouts ->
         geometrySliders().filter {
             (it.part == null && it.editorOwner == part) ||
-                (part == TrioSettingsPart.Battery && it.part == TrioZones.Part.VALUE)
+                // 电池卡同时是闪电那一组的家：闪电大小与动画速度跟着卡片里的闪电开关走。
+                (part == TrioSettingsPart.Battery &&
+                    (it.part == TrioZones.Part.VALUE || it.part == TrioZones.Part.BOLT))
         }
+    // 调试行直接铺在关于页的调试卡里，不经过弹层。
+    TrioSettingsPart.Debug -> geometrySliders().filter { it.editorOwner == TrioSettingsPart.Debug }
     // Each card gets its own rows. For the signal card those are the out-of-ring readings' two sizes plus the in-ring dot size.
     else -> part.part?.let(::slidersForPart).orEmpty()
 }
@@ -882,6 +903,15 @@ internal fun PartSettingsSheet(
                     )
                 }
 
+                // 先尺寸、后颜色：原先把「状态颜色」的开关与阈值排在尺寸滑杆之前，
+                // 色块却排在其后，同一组设置被尺寸行劈成两半，读起来要来回跳。
+                rows.forEach { spec ->
+                    // A row whose setting is off is not shown at all, not greyed.
+                    if (spec.enabled(a)) {
+                        SliderRow(spec, settings, update)
+                    }
+                }
+
                 // Colour rows follow the same rule as everything else: no master
                 // switch, no rows at all.
                 if (colors.isNotEmpty() && part == TrioSettingsPart.Battery) {
@@ -954,13 +984,6 @@ internal fun PartSettingsSheet(
                             onValueChange = { value -> update { it.setTempThreshold(value) } },
                             onReset = { update { it.setTempThreshold(Prefs.DEF_TEMP_THRESHOLD) } },
                         )
-                    }
-                }
-
-                rows.forEach { spec ->
-                    // A row whose setting is off is not shown at all, not greyed.
-                    if (spec.enabled(a)) {
-                        SliderRow(spec, settings, update)
                     }
                 }
 

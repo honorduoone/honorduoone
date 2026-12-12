@@ -161,6 +161,10 @@ internal class TrioState(val host: View) {
             powerSave = Refl.getBool(hostPowerSave, host, powerSave)
         }
         low = level >= 0 && level <= TrioConfig.appearance().lowThreshold
+        sLastLevel = level
+        sLastCharging = charging
+        sLastQuick = quickCharging
+        sLastPowerSave = powerSave
 
         resolvePending(resourcesOf(host))
 
@@ -266,6 +270,7 @@ internal class TrioState(val host: View) {
             tint = a or (tint.inv() and 0x00FFFFFF)
         }
         noteInk(tint, if (TrioConfig.get().magicos10Invert) "inverted" else "resolved")
+        sLastInkTint = tint
         return tint
     }
 
@@ -530,6 +535,49 @@ internal class TrioState(val host: View) {
         @Volatile
         @JvmField
         var sFps = 0
+
+        /** 诊断用的最近一次电池读数；由 [refresh] 顺带写入，不额外采样。 */
+        @Volatile @JvmField var sLastLevel = -1
+        @Volatile @JvmField var sLastCharging = false
+        @Volatile @JvmField var sLastQuick = false
+        @Volatile @JvmField var sLastPowerSave = false
+        @Volatile @JvmField var sLastInkTint = 0
+
+        /** 每槽 ROM 制式表的原始判定（"5G"/"5GA"/"4G"…），诊断用。 */
+        @Volatile @JvmField var sSlotRomTypes = arrayOf("", "")
+
+        /** 本帧 5GA 的判定来源：override100 / rom100 / dataType / icon / 空。 */
+        @Volatile @JvmField var sFiveGaSource = ""
+
+        /** 系统当前生效的信号列数（4 或 5），与 [sLevelCount] 同步。 */
+        @Volatile @JvmField var sSystemColumns = 4
+
+        /**
+         * 诊断：Wi-Fi / 蓝牙读数。
+         *
+         * 只读 [refresh] 与采样线程已经发布到内存里的字段，不触发任何新的扫描或
+         * 反射调用；[TrioHooks] 的低频状态快照按固定节奏把它写进诊断。
+         */
+        @JvmStatic
+        fun wifiStatusLine(): String {
+            val traffic = buildString {
+                if (sWifiTrafficUp) append("up")
+                if (sWifiTrafficDown) append("down")
+            }
+            return "present=$sWifiPresent level=$sWifiLevel level5=$sWifiLevel5 " +
+                "standard=$sWifiStandard traffic=${traffic.ifEmpty { "none" }} bt=$sBtBatteryLevel"
+        }
+
+        /** 诊断：电池、充电与功率读数；全部来自已有字段，不额外采样。 */
+        @JvmStatic
+        fun batteryStatusLine(): String {
+            val power = if (sChargePowerW.isNaN()) "未知"
+            else String.format(java.util.Locale.US, "%.1fW", sChargePowerW)
+            val temp = if (sBatteryTempC == TEMP_UNKNOWN) "未知" else "${sBatteryTempC}°C"
+            return "level=$sLastLevel charging=$sLastCharging quick=$sLastQuick " +
+                "powerSave=$sLastPowerSave power=$power temp=$temp " +
+                "ink=#${Integer.toHexString(sLastInkTint)} fps=$sFps"
+        }
 
         /** How many SIM slots the reading covers. */
         const val SIM_SLOTS = 2
@@ -955,6 +1003,8 @@ internal class TrioState(val host: View) {
             val present = booleanArrayOf(false, false)
             val disabled = booleanArrayOf(false, false)
             val diag = StringBuilder()
+            val romTypes = arrayOf("", "")
+            var fiveGaSource = ""
             var dataSlot = -1
             var lastNext: IntArray? = null
             try {
@@ -1001,11 +1051,19 @@ internal class TrioState(val host: View) {
                         // 一直画 5G。dataNetworkType 为 UNKNOWN 时 typeOf 内部已回退
                         // networkType，保证关 5G 能落到 4G；ROM 表只在取不到时兜底。
                         val rom = romSlotType(slot, subId)
+                        romTypes[slot] = rom.orEmpty()
                         val radio = if (sMobileOffline) null else {
                             // DisplayInfo(100) 与 ROM 表的 100 都是 5GA 的原生答案；
                             // 只有普通 5G 表值才让 dataNetworkType 决定是否已降级。
                             overrideType(slot) ?: if (rom == "5GA") rom
                             else typeOf(tel, subId) ?: rom
+                        }
+                        if (radio == "5GA") {
+                            fiveGaSource = when {
+                                overrideType(slot) == "5GA" -> "override100"
+                                rom == "5GA" -> "rom100"
+                                else -> "dataType"
+                            }
                         }
                         if (radio != null) {
                             setSlotType(slot, radio, fromIcon = false)
@@ -1098,12 +1156,22 @@ internal class TrioState(val host: View) {
             sSlotLastLevels = lastPub
             sDataSlot = dataSlot
             sSlotPolled = true
+            sSlotRomTypes = romTypes
+            sFiveGaSource = fiveGaSource
+            val displayType = sSlotTypes.getOrNull(if (sDataSlot in 0 until SIM_SLOTS) sDataSlot else 0)
+                ?.takeIf { it.isNotEmpty() }
+                ?: sSlotTypes.firstOrNull { it.isNotEmpty() }
+                ?: sMobileType
             HookReport.setSignal(
                 "subs=${diag.toString().trim().ifEmpty { "none" }} " +
                     "levels=${levels.joinToString(",")} " +
                     "disabled=${disabled.joinToString(",")} offline=$sMobileOffline " +
                     "override=${sOverrideTypes.joinToString(",")} " +
-                    "callbacks=${sCallbackSubIds.joinToString(",")}",
+                    "callbacks=${sCallbackSubIds.joinToString(",")} " +
+                    "rom=${romTypes.joinToString(",")} " +
+                    "display=${displayType.ifEmpty { "none" }} " +
+                    "dataSlot=$dataSlot cols=${sLevelCount}/${TrioConfig.appearance().signalColumns} " +
+                    "5ga=${if (fiveGaSource.isNotEmpty()) fiveGaSource else if (sMobileType == "5GA") "icon" else "none"}",
             )
             return changed
         }
@@ -1349,6 +1417,7 @@ internal class TrioState(val host: View) {
             } else {
                 if (systemPropertyFive()) 5 else 4
             }
+            sSystemColumns = sLevelCount
         }
 
         private var sDataActivityStarted = false

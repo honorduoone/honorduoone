@@ -79,6 +79,32 @@ internal object StatusBarIconHook {
     private val sWifiCache = ConcurrentHashMap<String, Bitmap>()
     private val sStatusCache = ConcurrentHashMap<String, Bitmap>()
 
+    /** 诊断计数：每个资源名替换成功次数；不参与绘制路径的任何判断。 */
+    private val sHits = ConcurrentHashMap<String, Int>()
+    private val sMissing = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    @Volatile private var sLastWifiEntry = ""
+
+    /** 模块提供替换件的状态位；缺失统计只针对这些名字。 */
+    private val EXPECTED_STATUS = setOf(
+        "ic_statusbar_eyecare", "ic_statusbar_nodistub",
+        "stat_sys_alarm", "stat_sys_alarm_dim",
+        "stat_sys_data_bluetooth", "stat_sys_data_bluetooth_connected",
+        "stat_sys_hotspot", "stat_sys_location", "stat_sys_nfc", "stat_sys_no_sim",
+        "stat_sys_ringer_silent", "stat_sys_ringer_vibrate", "stat_sys_vpn_ic",
+    )
+
+    /** 诊断用一行：开关、命中统计、缺失资源与 VPN 缩放。 */
+    fun statusLines(): String {
+        val top = sHits.entries.sortedByDescending { it.value }.take(6)
+            .joinToString(",") { "${it.key}×${it.value}" }
+        val missing = sMissing.take(6).joinToString(",")
+        return "wifi=$sWifiEnabled status=$sStatusEnabled hideAlarm=$sHideAlarm hideBt=$sHideBluetooth " +
+            "hit=${sHits.values.sum()} lastWifi=${sLastWifiEntry.ifEmpty { "none" }} " +
+            "miss=${sMissing.size}${if (missing.isNotEmpty()) " missNames=$missing" else ""} " +
+            "vpnScale=${ICON_ARTWORK_SCALE["stat_sys_vpn_ic"] ?: 1f} " +
+            "top=${top.ifEmpty { "none" }}"
+    }
+
     /**
      * 状态栏替换图标的光学尺寸校正。
      *
@@ -194,16 +220,21 @@ internal object StatusBarIconHook {
 
         if (sWifiEnabled) {
             getIcon(ASSET_WIFI_PREFIX, entry, sWifiCache)?.let {
+                sHits.merge(entry, 1, Int::plus)
+                if (entry.startsWith("stat_sys_wifi")) sLastWifiEntry = entry
                 return it.toDrawable(resources)
             }
         }
 
         if (!wifiOnly && sStatusEnabled) {
             getIcon(ASSET_STATUS_PREFIX, entry, sStatusCache)?.let {
+                sHits.merge(entry, 1, Int::plus)
                 return it.toDrawable(resources)
             }
         }
 
+        // 只统计我们确实提供替换件的状态位，避免把普通通知图标也算成「资源缺失」。
+        if (entry in EXPECTED_STATUS) sMissing.add(entry)
         return null
     }
 

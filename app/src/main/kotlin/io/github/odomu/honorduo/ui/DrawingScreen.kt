@@ -317,10 +317,6 @@ private fun DrawingEditorCard(
                         r.setMergeIcons(true)
                     }
                 },
-                onToggleDual = { on ->
-                    lastSelection = null
-                    update { r -> r.setDualSignal(on) }
-                },
             )
             Text(
                 text = stringResource(R.string.drawing_state_title),
@@ -576,7 +572,6 @@ private fun drawingPartLabel(part: TrioSettingsPart): Int = when (part) {
 private fun DrawingStyleSelector(
     settings: TrioSettings, scene: PreviewScene, dark: Boolean,
     snapshotForStyle: (Int) -> TrioSettings, onSelect: (Int) -> Unit,
-    onToggleDual: (Boolean) -> Unit,
 ) {
     val styles = listOf(Prefs.STYLE_RING, Prefs.STYLE_CAPSULE)
     val labels = listOf(R.string.trio_style_ring, R.string.trio_style_capsule)
@@ -600,22 +595,6 @@ private fun DrawingStyleSelector(
                     color = if (chosen) MiuixTheme.colorScheme.onPrimaryContainer else MiuixTheme.colorScheme.onSurface)
             }
         }
-        // 双排信号与圆环/胶囊并列，点选即互斥切换。
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-            .background(if (dual) MiuixTheme.colorScheme.primaryContainer else MiuixTheme.colorScheme.surfaceContainerHigh)
-            .border(if (dual) 2.dp else 0.dp, if (dual) MiuixTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp))
-            .semantics { selected = dual }
-            .clickable(enabled = settings.enabled, role = Role.RadioButton) { onToggleDual(!dual) }
-            .padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
-                DualSignalSample(
-                    color = if (dual) MiuixTheme.colorScheme.onPrimaryContainer else MiuixTheme.colorScheme.onSurface,
-                )
-            }
-            Text(stringResource(R.string.dual_signal_title), style = MiuixTheme.textStyles.footnote1,
-                modifier = Modifier.padding(top = 4.dp),
-                color = if (dual) MiuixTheme.colorScheme.onPrimaryContainer else MiuixTheme.colorScheme.onSurface)
-        }
     }
     Text(
         text = stringResource(R.string.glyph_dual_exclusive),
@@ -624,27 +603,6 @@ private fun DrawingStyleSelector(
         modifier = Modifier.padding(top = 6.dp, start = 2.dp),
     )
     Spacer(Modifier.height(18.dp))
-}
-
-/** 双排信号卡的缩略图：上排方柱（主卡）+ 下排圆点（副卡），与真实字形同构。 */
-@Composable
-private fun DualSignalSample(color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(4) { i ->
-                Box(Modifier.width(3.dp).height((5 + i * 3).dp).clip(RoundedCornerShape(1.dp)).background(color))
-            }
-            Text("5G", style = MiuixTheme.textStyles.footnote2,
-                color = color, modifier = Modifier.padding(start = 3.dp, bottom = 1.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(4) { i ->
-                Box(Modifier.width((4 + i).dp).height((4 + i).dp).clip(RoundedCornerShape(50)).background(color))
-            }
-            Text("4G", style = MiuixTheme.textStyles.footnote2,
-                color = color, modifier = Modifier.padding(start = 3.dp))
-        }
-    }
 }
 
 @Composable

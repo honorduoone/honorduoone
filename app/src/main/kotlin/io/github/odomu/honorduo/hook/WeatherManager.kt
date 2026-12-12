@@ -116,17 +116,40 @@ internal object WeatherManager {
     @Volatile private var autoRefreshPosted = false
 
     /** 供应商连续 notify 的合并窗口：一串通知只查一次。 */
-    private const val NOTIFY_DEBOUNCE_MS = 600L
+    private const val NOTIFY_DEBOUNCE_MS = 500L
 
-    /** 自己这次查询引起的回响通知在这个窗口内丢掉，避免「查→notify→查」自激。 */
+    /**
+     * 查询开始后的静默窗口。窗口内到达的通知以前是直接丢掉，结果就是：天气 App
+     * 刚更新完、恰好撞上我们自己的一次查询，真正的 WEATHER_CHANGE 被吞掉，状态栏
+     * 只能停在旧值直到 4 小时 TTL 或 15 分钟兜底。现在改成挂起，窗口结束补查一次。
+     */
     private const val NOTIFY_SUPPRESS_MS = 1_500L
 
-    /** 通知驱动的查询最小间隔：天气没有秒级变化，一分钟一次已经足够。 */
-    private const val NOTIFY_MIN_GAP_MS = 60_000L
+    /**
+     * 广播触发的补查如果拿到的还是同一份数据，判定为「查询→notify→查询」的回响，
+     * 30 秒内不再为通知重查；真实天气变化的间隔远大于这个窗口。
+     */
+    private const val ECHO_BACKOFF_MS = 30_000L
 
     @Volatile private var notifyScheduled = false
+    @Volatile private var pendingNotify = false
     @Volatile private var suppressNotifyUntil = 0L
-    @Volatile private var lastNotifyFetch = 0L
+    @Volatile private var queryInFlight = false
+    @Volatile private var lastBroadcastMs = 0L
+    @Volatile private var lastBroadcastDetail = "未收到"
+    @Volatile private var lastQueryChanged = false
+
+    /** 诊断：接收器注册结果（UserHandle.ALL / 当前用户 / 失败原因）。 */
+    @Volatile private var registration = "未注册"
+
+    /** 诊断：最近一次查询的触发来源（启动/广播/面板/定时/亮屏/设置）。 */
+    @Volatile private var lastTrigger = "无"
+
+    /** 诊断：隐私声明当前是否被判定为未同意。 */
+    @Volatile private var privacyBlocked = false
+
+    /** 诊断：下拉面板最近一次应用天气的时间。 */
+    @Volatile private var lastShadeWeatherMs = 0L
 
     fun start(context: Context) {
         if (started) return
@@ -156,11 +179,20 @@ internal object WeatherManager {
             }
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, intent: Intent?) {
+                    val action = intent?.action
+                    val status = if (intent?.hasExtra("status") == true) {
+                        intent.getIntExtra("status", -1)
+                    } else {
+                        null
+                    }
+                    // 先记下「到底有没有收到」，诊断页据此判断是收不到还是重查被挡。
+                    lastBroadcastMs = System.currentTimeMillis()
+                    lastBroadcastDetail = buildString {
+                        append(action?.substringAfterLast('.') ?: "null")
+                        if (status != null) append(" status=").append(status)
+                    }
                     // WEATHER_CHANGE 带 status，只有 1 表示真实更新；其它是中间态。
-                    if (intent?.action == ACTION_WEATHER_CHANGE &&
-                        intent.hasExtra("status") &&
-                        intent.getIntExtra("status", -1) != 1
-                    ) {
+                    if (action == ACTION_WEATHER_CHANGE && status != null && status != 1) {
                         return
                     }
                     onProviderChanged(app)
@@ -180,6 +212,7 @@ internal object WeatherManager {
                     ContextCompat.registerReceiver(
                         userContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED,
                     )
+                    registration = "UserHandle.ALL / RECEIVER_EXPORTED"
                     true
                 }.getOrDefault(false)
             } else {
@@ -189,14 +222,17 @@ internal object WeatherManager {
                 ContextCompat.registerReceiver(
                     app, receiver, filter, ContextCompat.RECEIVER_EXPORTED,
                 )
+                registration = "当前用户 / RECEIVER_EXPORTED"
             }
-        } catch (_: Throwable) {}
+        } catch (t: Throwable) {
+            registration = "注册失败：${t.javaClass.simpleName}: ${t.message}"
+        }
 
         ScreenStateTracker.addListener { on ->
             if (on) onScreenOn(app)
         }
 
-        fetchAsync(app, force = true)
+        fetchAsync(app, force = true, trigger = "启动")
         scheduleAutoRefresh()
     }
 
@@ -213,7 +249,7 @@ internal object WeatherManager {
                 if (!started) return
                 val app = appContext
                 if (app != null && ScreenStateTracker.isScreenOn) {
-                    fetchAsync(app)
+                    fetchAsync(app, trigger = "定时")
                 }
                 main.postDelayed(this, AUTO_REFRESH_MS)
             }
@@ -230,40 +266,48 @@ internal object WeatherManager {
         val app = appContext ?: return
         if (!ScreenStateTracker.isScreenOn) return
         lastShadeRefresh = now
-        fetchAsync(app)
+        fetchAsync(app, trigger = "面板")
     }
 
     /**
      * 供应商数据变化的唯一入口（内容观察 + 广播都走这里）。
      *
-     * 以前通知一到就 `fetchAsync(force = true)`：force 会绕过 30 分钟缓存，而供应商
-     * 在自己的数据被读取/更新后往往还会再 notify 一次，于是「查询 → notify → 查询」
-     * 可以自激；通知中心展开时正撞上这串查询，主线程连续收到状态栏重排与日期重算，
-     * 展开动画就掉帧。现在把一串通知合并成一次查询，并让查询走缓存判定。
+     * 与 ROM 原生 SystemUI 对齐：收到 WEATHER_CHANGE(status=1) 就重查 Provider，
+     * 不能被 4 小时 TTL 或「一分钟一次」挡住。这里只保留两个轻量保护：
+     *
+     * 1. 500ms 合并窗口，一串通知只查一次；
+     * 2. 查询进行中、或刚结束 1.5 秒内到达的通知挂起，窗口结束补查一次，而不是丢弃。
+     *
+     * 补查如果仍是同一份数据，判定为「查询 → notify → 查询」的回响，退避 30 秒。
      */
     private fun onProviderChanged(app: Context) {
         if (!ScreenStateTracker.isScreenOn) return
-        // 这次通知就是上一次查询自己引起的回响，丢掉。
+        if (notifyScheduled) {
+            pendingNotify = true
+            return
+        }
         val now = SystemClock.elapsedRealtime()
-        if (now < suppressNotifyUntil) return
-        if (now - lastNotifyFetch < NOTIFY_MIN_GAP_MS) return
-        if (notifyScheduled) return
+        val quiet = suppressNotifyUntil - now
+        // 长退避期（上一条通知已被判定为回响）直接忽略；短静默期挂起补查。
+        if (quiet > NOTIFY_SUPPRESS_MS + 500L) return
+        val wait = if (quiet > 0L) quiet + 50L else NOTIFY_DEBOUNCE_MS
         notifyScheduled = true
         main.postDelayed({
             notifyScheduled = false
             if (!ScreenStateTracker.isScreenOn) return@postDelayed
-            lastNotifyFetch = SystemClock.elapsedRealtime()
-            // 数据确实变了：把当前数据的观测时间作废，让下一次查询走非强制路径
-            // 重新取；查询本身仍受下面的静默窗口与最小间隔保护。
-            observedAtMs = 0L
-            fetchedAtMs = 0L
-            fetchAsync(app)
-        }, NOTIFY_DEBOUNCE_MS)
+            if (queryInFlight) {
+                pendingNotify = true
+                return@postDelayed
+            }
+            pendingNotify = false
+            // 供应商明确说数据变了：强制重查，绕过 TTL 与最小间隔。
+            fetchAsync(app, force = true, fromBroadcast = true, trigger = "广播")
+        }, wait)
     }
 
     fun onScreenOn(context: Context) {
         if (isStale(System.currentTimeMillis())) {
-            fetchAsync(context, force = false)
+            fetchAsync(context, force = false, trigger = "亮屏")
         }
     }
 
@@ -281,7 +325,12 @@ internal object WeatherManager {
         return now - reference >= CACHE_EXPIRY_MS
     }
 
-    fun fetchAsync(context: Context, force: Boolean = false) {
+    fun fetchAsync(
+        context: Context,
+        force: Boolean = false,
+        fromBroadcast: Boolean = false,
+        trigger: String = "面板",
+    ) {
         // Suspend weather queries during screen-off to eliminate battery drain
         if (!ScreenStateTracker.isScreenOn) return
         val a = TrioConfig.appearance()
@@ -289,8 +338,13 @@ internal object WeatherManager {
         val now = System.currentTimeMillis()
         if (!force && !isStale(now)) return
         lastAttemptMs = now
+        lastTrigger = trigger
+        queryInFlight = true
         executor.execute {
-            if (!ScreenStateTracker.isScreenOn) return@execute
+            if (!ScreenStateTracker.isScreenOn) {
+                queryInFlight = false
+                return@execute
+            }
             // 查询本身可能让供应商再 notify 一次：先开静默窗口，回响不再触发查询。
             suppressNotifyUntil = SystemClock.elapsedRealtime() + NOTIFY_SUPPRESS_MS
             val probe = try {
@@ -304,7 +358,8 @@ internal object WeatherManager {
             if (queried != null) {
                 observedAtMs = probe.observedAt
                 fetchedAtMs = stamp
-                if (queried != data) {
+                lastQueryChanged = queried != data
+                if (lastQueryChanged) {
                     data = queried
                     currentWeather = queried.text()
                     TrioState.sWeather = queried.text()
@@ -317,23 +372,78 @@ internal object WeatherManager {
                     }
                 }
             }
+            // 广播驱动的补查拿到的还是同一份数据：按回响处理，退避一段时间再接收通知，
+            // 避免供应商在每次读取后都 notify 时形成循环。
+            if (fromBroadcast && queried != null && !lastQueryChanged) {
+                suppressNotifyUntil = SystemClock.elapsedRealtime() + ECHO_BACKOFF_MS
+            }
             // null 只表示「这次没取到」，不代表没有天气：保留上一份数据，并把原因
             // 写进诊断页（隐私声明未同意 / AMS 协议未确认 / Provider 返回空）。
-            HookReport.setWeather(diagnosticLine(context, stamp))
+            HookReport.setWeather(diagnosticLine(context))
+            queryInFlight = false
+            // 查询期间到达的通知没有丢：补一次。
+            if (pendingNotify) {
+                pendingNotify = false
+                main.postDelayed({ onProviderChanged(context) }, 200L)
+            }
         }
     }
 
-    /** 诊断页的一行：结果、当前数据、观测时间，以及进程/uid 证明运行在 SystemUI。 */
-    private fun diagnosticLine(context: Context, now: Long): String {
+    /** 诊断页的一行：结果、当前数据、观测时间、最后广播/成功查询时间，以及进程/uid。 */
+    private fun diagnosticLine(context: Context): String {
         val d = data
         val dataPart = if (d == null) "无数据" else d.text()
         val obs = if (observedAtMs > 0L) formatTime(observedAtMs) else "无 observation_time"
+        val reference = if (observedAtMs > 0L) observedAtMs else fetchedAtMs
+        val age = if (reference <= 0L) "未知" else ageText(reference)
+        val broadcast = if (lastBroadcastMs > 0L) {
+            "${formatTime(lastBroadcastMs)}（$lastBroadcastDetail）"
+        } else {
+            "未收到"
+        }
+        val query = if (fetchedAtMs > 0L) formatTime(fetchedAtMs) else "无成功查询"
+        val panel = if (lastShadeWeatherMs > 0L) formatTime(lastShadeWeatherMs) else "未应用"
+        val a = TrioConfig.appearance()
+        val switches = "clock=${if (a.clockWeather) "on" else "off"} " +
+            "shade=${if (a.shadeWeather) "on" else "off"}"
         val self = "${context.packageName}(${android.os.Process.myUid()})"
-        return "$probeStatus · 数据=$dataPart · obs=$obs · 查询=${formatTime(now)} · 进程=$self"
+        return "$probeStatus · 数据=$dataPart · obs=$obs · 年龄=$age · 广播=$broadcast · " +
+            "查询=$query · 注册=$registration · 触发=$lastTrigger · 开关=$switches · " +
+            "隐私=${if (privacyBlocked) "未同意" else "ok"} · 面板=$panel · 进程=$self"
+    }
+
+    /** 数据年龄，粗到分钟就够：判断的是「是不是几小时前的旧值」。 */
+    private fun ageText(reference: Long): String {
+        val minutes = (System.currentTimeMillis() - reference).coerceAtLeast(0L) / 60_000L
+        return when {
+            minutes < 1L -> "<1m"
+            minutes < 60L -> "${minutes}m"
+            else -> "${minutes / 60}h${minutes % 60}m"
+        }
+    }
+
+    /** 下拉面板把天气拼进日期行时调用；只记时间，供诊断页判断面板侧是否拿到数据。 */
+    fun onShadeWeatherApplied() {
+        lastShadeWeatherMs = System.currentTimeMillis()
+    }
+
+    /**
+     * 不触发查询也能看到的天气侧状态。
+     *
+     * 由 [TrioHooks] 的低频状态快照调用：注册结果、最近触发来源、两个开关、隐私
+     * 声明与面板最近应用时间都在注册/查询时已经写好，这里只做字符串拼接。
+     */
+    fun statusLine(): String {
+        val a = TrioConfig.appearance()
+        val panel = if (lastShadeWeatherMs > 0L) formatTime(lastShadeWeatherMs) else "未应用"
+        return "enabled=${a.enabled} clock=${a.clockWeather} shade=${a.shadeWeather} " +
+            "注册=$registration · 触发=$lastTrigger · " +
+            "隐私=${if (privacyBlocked) "未同意" else "ok"} · 面板=$panel"
     }
 
     private fun formatTime(millis: Long): String =
-        java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(millis))
+        java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(millis))
 
     /**
      * Re-reads the weather after a settings change that could turn the feature on.
@@ -341,7 +451,7 @@ internal object WeatherManager {
     fun onConfigChanged(context: Context) {
         val a = TrioConfig.appearance()
         if (a.enabled && (a.clockWeather || a.shadeWeather)) {
-            fetchAsync(context, force = true)
+            fetchAsync(context, force = true, trigger = "设置")
         }
     }
 
@@ -358,7 +468,9 @@ internal object WeatherManager {
      * 判定，后者只能从「call 返回 null」推断；两种都保留上一份数据，并把原因写进诊断。
      */
     private fun queryWeather(context: Context): Probe {
-        if (privacyDeclined(context)) {
+        val declined = privacyDeclined(context)
+        privacyBlocked = declined
+        if (declined) {
             return Probe(null, detail = "null · 天气隐私声明未同意（weather_secret_notify_remind=1）")
         }
         val call = queryFromCall(context)

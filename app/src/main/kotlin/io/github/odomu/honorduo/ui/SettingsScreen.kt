@@ -667,8 +667,14 @@ fun SettingsScreen(repository: SettingsRepository) {
                                     onOpenControl = { control ->
                                         // 搜索结果直接打开它所属的分区，并记住要标出的那一行。
                                         keyboard?.hide()
-                                        pendingControl = control
-                                        activeSettingPart = control.owner
+                                        if (control.owner == TrioSettingsPart.Debug) {
+                                            // 调试行铺在关于页的卡片里，没有弹层可开。
+                                            pendingControl = null
+                                            selectTab(SettingsTab.About)
+                                        } else {
+                                            pendingControl = control
+                                            activeSettingPart = control.owner
+                                        }
                                     },
                                     onOpenAbout = {
                                         keyboard?.hide()
@@ -1731,7 +1737,9 @@ private fun SettingsSearchResults(
         if (entries.any { it.title == title && it.partLabel == partLabel }) continue
         if (hits(title, summary, titleRes, summaryRes)) {
             entries += SettingSearchEntry(title, summary, partLabel) {
-                onOpenPart(spec.editorOwner)
+                // 调试行没有弹层，跳到关于页的调试卡。
+                if (spec.editorOwner == TrioSettingsPart.Debug) onOpenAbout()
+                else onOpenPart(spec.editorOwner)
             }
         }
     }
@@ -1740,6 +1748,7 @@ private fun SettingsSearchResults(
     val readoutsLabel = stringResource(TrioSettingsPart.Readouts.labelRes)
     val boltLabel = stringResource(TrioSettingsPart.Bolt.labelRes)
     val clockLabel = stringResource(TrioSettingsPart.Clock.labelRes)
+    val typeLabel = stringResource(TrioSettingsPart.Type.labelRes)
     val aboutLabel = stringResource(SettingsTab.About.labelRes)
     val layoutLabel = stringResource(SettingsTab.Layout.labelRes)
     val extra = listOf(
@@ -1763,6 +1772,10 @@ private fun SettingsSearchResults(
         },
         SearchExtra(R.string.temp_threshold_title, R.string.temp_threshold_summary, readoutsLabel) {
             onOpenPart(TrioSettingsPart.Readouts)
+        },
+        // 「显示环外网络类型」已并入「网络类型的位置」下拉，旧名字仍要能搜到，落到制式卡。
+        SearchExtra(R.string.show_out_type_title, R.string.show_out_type_summary, typeLabel) {
+            onOpenPart(TrioSettingsPart.Type)
         },
         SearchExtra(R.string.about_qq_title, R.string.about_qq_summary, aboutLabel, onOpenAbout),
         SearchExtra(R.string.about_github_title, null, aboutLabel, onOpenAbout),
@@ -1795,8 +1808,10 @@ private fun SettingsSearchResults(
         SearchExtra(R.string.anti_burn_in_title, R.string.anti_burn_in_summary, layoutLabel, onOpenLayout),
         SearchExtra(R.string.aod_native_bar_title, R.string.aod_native_bar_summary, layoutLabel, onOpenLayout),
         SearchExtra(R.string.effective_scope_title, null, layoutLabel, onOpenLayout),
-        SearchExtra(R.string.nav_style_title, null, layoutLabel, onOpenLayout),
-        SearchExtra(R.string.nav_labels_title, null, layoutLabel, onOpenLayout),
+        // 底栏样式与标签就在关于页，搜索结果必须指到那一页；指到排布页会切过去却
+        // 找不到对应的行。
+        SearchExtra(R.string.nav_style_title, null, aboutLabel, onOpenAbout),
+        SearchExtra(R.string.nav_labels_title, null, aboutLabel, onOpenAbout),
         // 颜色行在颜色弹层里，点结果先到承载它的分区。
         SearchExtra(R.string.color_low_title, null, batteryLabel) { onOpenPart(TrioSettingsPart.Battery) },
         SearchExtra(R.string.color_critical_title, null, batteryLabel) {
@@ -2132,6 +2147,35 @@ private fun LazyListScope.aboutTab(
     }
     item { SectionTitle(stringResource(R.string.group_launcher_icon)) }
     item { LauncherIconCard() }
+    // 本应用自己的外观：与桌面图标同属「这一个 App 长什么样」，原先被诊断、调试、
+    // 字体、备份四块隔开，收拢到这里，关于页的信息类卡片仍在其后。
+    item {
+        Column {
+            SectionTitle(stringResource(R.string.nav_section))
+            Card {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.nav_style_title),
+                    items = listOf(
+                        stringResource(R.string.nav_style_docked),
+                        stringResource(R.string.nav_style_floating),
+                        stringResource(R.string.nav_style_liquid),
+                    ),
+                    selectedIndex = Prefs.normalizeNavStyle(settings.navStyle),
+                    insideMargin = SettingsItemMargin,
+                ) { index -> update { it.setNavStyle(index) } }
+                GlassDropdownPreference(
+                    title = stringResource(R.string.nav_labels_title),
+                    items = listOf(
+                        stringResource(R.string.nav_labels_both),
+                        stringResource(R.string.nav_labels_icon),
+                        stringResource(R.string.nav_labels_text),
+                    ),
+                    selectedIndex = Prefs.normalizeNavLabels(settings.navLabels),
+                    insideMargin = SettingsItemMargin,
+                ) { index -> update { it.setNavLabels(index) } }
+            }
+        }
+    }
     item { SectionTitle(stringResource(R.string.group_diagnostics)) }
     item {
         Card {
@@ -2148,6 +2192,13 @@ private fun LazyListScope.aboutTab(
     item { SectionTitle(stringResource(R.string.group_debug)) }
     item {
         Card {
+            // 调试项集中在这里：碰撞盒与形变进度原先在外观弹层里，日志在这一张卡，
+            // 三件都是核对/排查用的，不属于任何一件字形组件。
+            ContentControlRow(ContentControl.ShowCollisionBox, settings, update)
+            val a = TrioAppearance.of(settings)
+            slidersForEditor(TrioSettingsPart.Debug).forEach { spec ->
+                if (spec.enabled(a)) SliderRow(spec, settings, update)
+            }
             SwitchPreference(
                 checked = settings.debugLog,
                 onCheckedChange = { value -> update { it.setDebugLog(value) } },
@@ -2208,35 +2259,6 @@ private fun LazyListScope.aboutTab(
                 insideMargin = SettingsItemMargin,
                 onClick = onImportPreset,
             )
-        }
-    }
-    // The shell's own appearance. It lives on the About page rather than the drawing page
-    // because it is about this screen, not about the glyph the drawing page edits.
-    item {
-        Column {
-            SectionTitle(stringResource(R.string.nav_section))
-            Card {
-                GlassDropdownPreference(
-                    title = stringResource(R.string.nav_style_title),
-                    items = listOf(
-                        stringResource(R.string.nav_style_docked),
-                        stringResource(R.string.nav_style_floating),
-                        stringResource(R.string.nav_style_liquid),
-                    ),
-                    selectedIndex = Prefs.normalizeNavStyle(settings.navStyle),
-                    insideMargin = SettingsItemMargin,
-                ) { index -> update { it.setNavStyle(index) } }
-                GlassDropdownPreference(
-                    title = stringResource(R.string.nav_labels_title),
-                    items = listOf(
-                        stringResource(R.string.nav_labels_both),
-                        stringResource(R.string.nav_labels_icon),
-                        stringResource(R.string.nav_labels_text),
-                    ),
-                    selectedIndex = Prefs.normalizeNavLabels(settings.navLabels),
-                    insideMargin = SettingsItemMargin,
-                ) { index -> update { it.setNavLabels(index) } }
-            }
         }
     }
     // 致谢：排在关于页所有卡片之后，只列 README「致谢与来源」里已确认的三个仓库。

@@ -796,13 +796,25 @@ class SettingsRepository(context: Context) {
             // syncAllToFramework(), so the write is not lost. Logged because a
             // silent return here looks exactly like "live updates are broken".
             Log.w(TAG, "framework not bound, settings will sync on connect")
+            ConfigSyncState.lastPushAt = System.currentTimeMillis()
+            ConfigSyncState.lastPushOk = false
+            ConfigSyncState.lastPushDetail = "框架未连接"
             return
         }
         runCatching {
             bound.getRemotePreferences(Prefs.NAME).edit(commit = true) {
                 block(this)
             }
-        }.onFailure { Log.e(TAG, "cannot push settings to framework", it) }
+        }.onSuccess {
+            ConfigSyncState.lastPushAt = System.currentTimeMillis()
+            ConfigSyncState.lastPushOk = true
+            ConfigSyncState.lastPushDetail = "已写入框架"
+        }.onFailure {
+            Log.e(TAG, "cannot push settings to framework", it)
+            ConfigSyncState.lastPushAt = System.currentTimeMillis()
+            ConfigSyncState.lastPushOk = false
+            ConfigSyncState.lastPushDetail = "${it.javaClass.simpleName}: ${it.message}"
+        }
     }
 
     private companion object {
@@ -837,7 +849,15 @@ class SettingsRepository(context: Context) {
      * 返回成功写入的键数量；格式错误时抛出异常。
      */
     fun importFromJson(json: String): Int {
-        val obj = org.json.JSONObject(json)
+        val obj = try {
+            org.json.JSONObject(json)
+        } catch (t: Throwable) {
+            ConfigSyncState.lastImportAt = System.currentTimeMillis()
+            ConfigSyncState.lastImportOk = false
+            ConfigSyncState.lastImportCount = 0
+            ConfigSyncState.lastImportDetail = "${t.javaClass.simpleName}: ${t.message}"
+            throw t
+        }
         val prefs = preferences()
         var count = 0
         prefs.edit(commit = true) {
@@ -861,6 +881,10 @@ class SettingsRepository(context: Context) {
         }
         // 推送全部到框架，使 SystemUI 立即生效。
         syncAllToFramework()
+        ConfigSyncState.lastImportAt = System.currentTimeMillis()
+        ConfigSyncState.lastImportOk = true
+        ConfigSyncState.lastImportCount = count
+        ConfigSyncState.lastImportDetail = ""
         return count
     }
 
@@ -914,4 +938,22 @@ class SettingsRepository(context: Context) {
         preferences().edit(commit = true) { write(this) }
         push(write)
     }
+}
+
+/**
+ * 最近一次「推送设置到框架」与「导入配置」的结果。
+ *
+ * 只留在本进程内存：诊断页与设置页同在一个进程，读到的就是本次运行里真实发生过的
+ * 动作；不落盘，避免为了诊断在每次写设置时多一次 SharedPreferences 提交。
+ */
+internal object ConfigSyncState {
+
+    @Volatile var lastPushAt = 0L
+    @Volatile var lastPushOk = false
+    @Volatile var lastPushDetail = ""
+
+    @Volatile var lastImportAt = 0L
+    @Volatile var lastImportOk = false
+    @Volatile var lastImportCount = 0
+    @Volatile var lastImportDetail = ""
 }

@@ -71,7 +71,6 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
      * 归属，不属于任何一件组件，弹层里也没有这一行。
      */
     AodNativeBar(TrioSettingsPart.Appearance),
-    SignalColumns(TrioSettingsPart.Mobile),
     Wifi(TrioSettingsPart.Wifi),
     ReplaceWifiIcon(TrioSettingsPart.Wifi),
     ReplaceStatusIcon(TrioSettingsPart.Appearance),
@@ -85,6 +84,13 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
      * the row, not a second component.
      */
     Mobile(TrioSettingsPart.Mobile),
+    /**
+     * 4 柱 / 5 柱的格数。
+     *
+     * 在声明顺序上紧跟「移动信号的位置」：这张卡的第一行先回答「画在哪」，
+     * 格数属于「画成什么样」，排在任何位置类行之后，与本文件开头的排序规则一致。
+     */
+    SignalColumns(TrioSettingsPart.Mobile),
     DataSim(TrioSettingsPart.Mobile),
     /**
      * The out-of-ring rendering: the module's own stacked reading, or MagicOS' icon.
@@ -140,7 +146,6 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
      * rather than a way of expressing the same thing twice.
      */
     Type(TrioSettingsPart.Type),
-    ShowOutType(TrioSettingsPart.Type),
     Power(TrioSettingsPart.Readouts),
     StackStyle(TrioSettingsPart.Mobile),
     StackLabel(TrioSettingsPart.Type),
@@ -167,7 +172,6 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
      */
     Fps(TrioSettingsPart.Readouts),
     Clock(TrioSettingsPart.Clock),
-    HideStatusClock(TrioSettingsPart.Clock),
     ClockLunar(TrioSettingsPart.Clock),
     ClockSeconds(TrioSettingsPart.Clock),
     ClockDate(TrioSettingsPart.Clock),
@@ -185,6 +189,14 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
     HideSim2(TrioSettingsPart.Appearance),
     /** The native 5G/4G label beside the signal bars removed, bars untouched. */
     HideNetType(TrioSettingsPart.Appearance),
+    /**
+     * 隐藏宿主自己的状态栏时钟。
+     *
+     * 所有「隐藏原生状态栏元素」的行（闹钟、蓝牙、隐私指示、副卡信号、网络制式）
+     * 都归在外观卡，这一行原先是时钟卡里的例外：同样是把宿主元素藏掉，却被拆到
+     * 另一个分区。归到这里之后，用户找「隐藏原生 XX」只需要看一个地方。
+     */
+    HideStatusClock(TrioSettingsPart.Appearance),
     /**
      * Pull-down morph: the glyph becomes a horizontal row while the panel expands.
      *
@@ -253,12 +265,15 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
     /** 时钟按逐字墨迹居中。 */
     ClockInkCentre(TrioSettingsPart.Clock),
     /** 绘制碰撞盒（调试）。 */
-    ShowCollisionBox(TrioSettingsPart.Appearance),
+    ShowCollisionBox(TrioSettingsPart.Debug),
 }
 
 internal fun contentControlsFor(part: TrioSettingsPart): List<ContentControl> =
     ContentControl.entries.filter {
-        val matchesOwner = it.owner == part || (part == TrioSettingsPart.Battery && it == ContentControl.Bolt)
+        // 闪电的一组行归电池卡调用：卡片上先有闪电开关，动画与风格紧跟着它才读得通。
+        val matchesOwner = it.owner == part || (part == TrioSettingsPart.Battery &&
+            (it == ContentControl.Bolt || it == ContentControl.BoltAnimEnabled ||
+                it == ContentControl.BoltAnim))
         matchesOwner && !(part == TrioSettingsPart.Appearance &&
             (it == ContentControl.Enabled || it == ContentControl.HarmonyStacked ||
                 it == ContentControl.MergeIcons || it == ContentControl.Style ||
@@ -310,8 +325,7 @@ internal fun ContentControl.searchLabel(): ContentSearchLabel? = when (this) {
     ContentControl.Bolt -> ContentSearchLabel(R.string.show_bolt_title)
     ContentControl.BoltAnimEnabled -> ContentSearchLabel(R.string.bolt_anim_enabled_title)
     ContentControl.BoltAnim -> ContentSearchLabel(R.string.bolt_anim_style_title, R.string.bolt_anim_summary)
-    ContentControl.Type -> ContentSearchLabel(R.string.ring_position_type)
-    ContentControl.ShowOutType -> ContentSearchLabel(R.string.show_out_type_title, R.string.show_out_type_summary)
+    ContentControl.Type -> ContentSearchLabel(R.string.ring_position_type, R.string.show_out_type_summary)
     ContentControl.Power -> ContentSearchLabel(R.string.perf_power_title)
     ContentControl.StackStyle -> ContentSearchLabel(R.string.stack_style_title)
     ContentControl.StackLabel -> ContentSearchLabel(R.string.stack_label_title)
@@ -547,9 +561,15 @@ private fun ContentControlRowBody(
                 },
             ) { value -> update { it.setShowMobileActivity(value) } }
         } else Unit
-        // 双排信号的开关已经移到「排布 → 合并风格」里，与圆环/胶囊并列且互斥，
-        // 这里不再重复放一个开关。
-        ContentControl.DualSignal -> Unit
+        // 双排信号的开关从排布页「合并风格」搬到了本卡，和它的从属项在同一屏里。
+        // 它原来和圆环/胶囊并排成三选一，但双排不是第三种字形，而是「信号画在哪」的
+        // 另一个答案——柱数、行样式、制式标都在本卡下面几行。
+        ContentControl.DualSignal -> ContentToggle(
+            checked = settings.dualSignal,
+            title = R.string.dual_signal_title,
+            summaryRes = R.string.dual_signal_summary,
+            dependencies = listOf(settings.enabled to R.string.master_module_title),
+        ) { value -> update { it.setDualSignal(value) } }
         ContentControl.DualSignalLabel -> ContentToggle(
             checked = settings.dualSignalLabel,
             title = R.string.dual_signal_label_title,
@@ -670,18 +690,6 @@ private fun ContentControlRowBody(
             summaryRes = R.string.type_hide_on_wifi_summary,
             dependencies = listOf(!a.typeAnywhere() to R.string.show_mobile_type_title),
         ) { value -> update { it.setTypeHideOnWifi(value) } }
-        ContentControl.ShowOutType -> if (force || !a.typeInRing) {
-            ContentToggle(
-                checked = settings.mobileTypeMode == Prefs.MOBILE_TYPE_OUT_RING,
-                title = R.string.show_out_type_title,
-                summaryRes = R.string.show_out_type_summary,
-                dependencies = listOf(settings.enabled to R.string.master_title),
-            ) { value ->
-                update {
-                    it.setMobileTypeMode(if (value) Prefs.MOBILE_TYPE_OUT_RING else Prefs.MOBILE_TYPE_OFF)
-                }
-            }
-        } else Unit
         ContentControl.ClockWeather -> ContentToggle(
             checked = settings.clockWeather,
             title = R.string.clock_weather_title,
@@ -1239,12 +1247,12 @@ private fun WifiPositionControl(
  * two places.
  */
 /**
- * The network type's position: outside first, then the three bands, then the system.
+ * 网络类型画在哪：环外、环内三格，或关闭。
  *
- * "Outside" leads because it is the default the type has always had on this bar, and
- * because a type that is not in the ring must land somewhere - removing it from the band
- * list used to leave it unplaced and therefore invisible. Index 0 writes the outside
- * mode, 1..3 place it in a band, 4 hands it back to the system.
+ * 「环外」与「关闭」原本分属两处：位置下拉的第一项是环外，另一个「显示环外网络类型」
+ * 开关写的是同一个 `mobileTypeMode`，于是「位置选环外、开关关掉」这种打开却看不到
+ * 任何变化的组合是可能的。合成一个下拉之后，五个选项就是全部状态，写入仍走
+ * [SettingsRepository.setRingPartPosition]，位置与模式一次落定。
  */
 @Composable
 private fun TypePositionControl(
@@ -1254,7 +1262,12 @@ private fun TypePositionControl(
 ) {
     val id = TrioZones.encodePart(TrioZones.Part.TYPE)
     val placedAt = settings.ringZones.indexOfFirst { it.contains(id) } + 1
-    val selected = if (placedAt in 1..3) placedAt else 0
+    // 索引：0 环外、1..3 环内三格、4 关闭。
+    val selected = when {
+        placedAt in 1..3 -> placedAt
+        settings.mobileTypeMode == Prefs.MOBILE_TYPE_OUT_RING -> 0
+        else -> 4
+    }
     ContentChoice(
         selected = selected,
         title = R.string.ring_position_type,
@@ -1264,24 +1277,18 @@ private fun TypePositionControl(
             R.string.drawing_hint_top,
             R.string.drawing_hint_centre,
             R.string.drawing_hint_bottom,
+            R.string.type_position_off,
         ),
         dependencies = listOf(settings.enabled to R.string.master_title),
         blockedIndices = if (zonesAllowed) emptySet() else setOf(1, 2, 3),
     ) { value ->
-        update {
-            when (value) {
-                0 -> {
-                    it.setRingPartPosition(TrioZones.Part.TYPE, 0)
-                    if (settings.mobileTypeMode == Prefs.MOBILE_TYPE_IN_RING) {
-                        it.setMobileTypeMode(Prefs.MOBILE_TYPE_OUT_RING)
-                    }
-                }
-                else -> {
-                    it.setRingPartPosition(TrioZones.Part.TYPE, value)
-                    it.setMobileTypeMode(Prefs.MOBILE_TYPE_IN_RING)
-                }
-            }
+        // 仓储里 4 表示环外、0 表示关闭（两者都先把类型移出环），这里只需对调这一对。
+        val position = when (value) {
+            0 -> 4
+            4 -> 0
+            else -> value
         }
+        update { it.setRingPartPosition(TrioZones.Part.TYPE, position) }
     }
 }
 

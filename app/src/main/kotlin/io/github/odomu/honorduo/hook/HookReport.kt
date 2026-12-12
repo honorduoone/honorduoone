@@ -50,6 +50,12 @@ internal object HookReport {
     const val KEY_SIGNAL = "signal"
     const val KEY_WEATHER = "weather"
 
+    /** SystemUI 侧的低频状态快照：Wi-Fi、电池、行布局、图标命中、天气开关等。 */
+    const val KEY_STATUS = "status"
+
+    /** 每条 hook 分组是否出现：OK / FAIL / 未尝试。 */
+    const val KEY_HOOK_SUMMARY = "hook_summary"
+
     /** hook 行内的分隔符；类名/方法名里不会出现制表符。 */
     const val SEP = "\t"
 
@@ -70,6 +76,31 @@ internal object HookReport {
 
     /** 最近一次天气查询的现场：结果、数据、观测时间与失败原因。 */
     private var weatherLine: String? = null
+
+    /** 低频状态快照；键是分组名，值是一行 `k=v k=v`。 */
+    private val statusLines = LinkedHashMap<String, String>()
+
+    /**
+     * 每个 hook 分组「本应出现」的 id 前缀。诊断页据此把「ROM 不支持（FAIL）」
+     * 和「根本没尝试（未尝试）」分开，而不是只看到一份缺项的列表。
+     */
+    private val EXPECTED_GROUPS = linkedMapOf(
+        "honorduo-row" to "状态栏行",
+        "honorduo-battery" to "电池",
+        "honorduo-signal" to "信号图标",
+        "honorduo-unit" to "制式单元",
+        "honorduo-icon" to "状态图标",
+        "honorduo-dual" to "双排信号",
+        "honorduo-ccvol" to "音量条",
+        "honorduo-shade" to "下拉面板",
+        "honorduo-panel" to "面板展开",
+        "honorduo-capsule" to "胶囊",
+        "honorduo-bt" to "蓝牙电量",
+        "stacked" to "堆叠信号",
+    )
+
+    /** 安装阶段调用过的 hook 数（含失败）。 */
+    private var attempted = 0
 
     private var lastFlushAt = 0L
     private var flushQueued = false
@@ -101,6 +132,8 @@ internal object HookReport {
             logs.clear()
             signalLine = null
             weatherLine = null
+            statusLines.clear()
+            attempted = 0
             lastFlushAt = 0L
             flushQueued = false
         }
@@ -125,7 +158,29 @@ internal object HookReport {
         } else {
             "FAIL$SEP$id$SEP$target$SEP${reason.replace('\n', ' ').replace('\t', ' ')}"
         }
-        synchronized(lock) { hooks.add(line) }
+        synchronized(lock) {
+            attempted++
+            hooks.add(line)
+        }
+    }
+
+    /**
+     * 记录一组状态快照（低频调用，值不变时不写盘）。
+     *
+     * 快照只读取已经发布到内存里的字段，不额外采样；写入仍走 15 秒通用节流，
+     * 不会因为电量百分比或 Wi-Fi 等级变化增加 hook 侧开销。
+     */
+    fun setStatus(section: String, line: String) {
+        if (module == null) return
+        val changed = synchronized(lock) {
+            if (statusLines[section] == line) {
+                false
+            } else {
+                statusLines[section] = line
+                true
+            }
+        }
+        if (changed) maybeFlush()
     }
 
     /** [TrioHooks.hook] 没拿到方法时，用上一次查找结果推出原因。 */
@@ -234,6 +289,8 @@ internal object HookReport {
         val logLines: String
         val signalText: String
         val weatherText: String
+        val statusText: String
+        val hookSummary: String
         val stamp: Long
         synchronized(lock) {
             hookLines = hooks.joinToString("\n")
@@ -241,6 +298,15 @@ internal object HookReport {
             logLines = logs.joinToString("\n")
             signalText = signalLine.orEmpty()
             weatherText = weatherLine.orEmpty()
+            statusText = statusLines.entries.joinToString("\n") { "${it.key}=${it.value}" }
+            hookSummary = buildString {
+                append("尝试=").append(attempted)
+                EXPECTED_GROUPS.forEach { (prefix, label) ->
+                    val state = hooks.firstOrNull { it.contains("\t$prefix") }
+                        ?.substringBefore('\t') ?: "未尝试"
+                    append(' ').append(label).append('=').append(state)
+                }
+            }
             stamp = System.currentTimeMillis()
             lastFlushAt = SystemClock.elapsedRealtime()
         }
@@ -256,6 +322,8 @@ internal object HookReport {
                 putString(KEY_LOGS, logLines)
                 putString(KEY_SIGNAL, signalText)
                 putString(KEY_WEATHER, weatherText)
+                putString(KEY_STATUS, statusText)
+                putString(KEY_HOOK_SUMMARY, hookSummary)
             }.commit()
         }
     }

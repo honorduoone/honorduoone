@@ -91,8 +91,9 @@ android {
         // 与诊断、更新日志弹窗。179 此前只作为本地构建号用过，未对外发布。
         // 1.1.19（180）：5A 精确匹配、override 5 归为 5G、VPN 图标缩放、双排/环外
         // 制式测量一致、搜索命中隐藏行时自动展开。
-        versionCode = tagVersionCode ?: 180
-        versionName = tagVersionName ?: "1.1.19"
+        // 1.1.20（181）：诊断页补齐 14 项、天气广播强制重查、设置页位置调整。
+        versionCode = tagVersionCode ?: 181
+        versionName = tagVersionName ?: "1.1.20"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

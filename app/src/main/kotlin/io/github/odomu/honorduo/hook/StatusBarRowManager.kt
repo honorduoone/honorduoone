@@ -85,6 +85,27 @@ internal object StatusBarRowManager {
 
     fun rowsCount(): Int = synchronized(ROWS) { ROWS.size }
 
+    /** 诊断用：当前挂载的行数与每行实际放进去的组件，不触发任何重新布局。 */
+    fun statusLines(): List<String> {
+        val snap = snapshot()
+        val out = ArrayList<String>(snap.size + 1)
+        out += "rows=${snap.size} suppressed=$suppressed"
+        snap.take(4).forEachIndexed { index, row ->
+            val parts = buildList {
+                if (row.glyph != null) add("glyph")
+                if (row.signal != null) add("signal")
+                if (row.perf != null) add("perf")
+                if (row.fps != null) add("fps")
+                if (row.type != null) add("type")
+            }
+            val id = runCatching {
+                row.container.resources.getResourceEntryName(row.container.id)
+            }.getOrNull() ?: "0x${Integer.toHexString(row.container.id)}"
+            out += "row$index id=$id parts=${parts.ifEmpty { listOf("none") }.joinToString("+")}"
+        }
+        return out
+    }
+
     /**
      * 生效范围让位：整行交还宿主（不画字形、不接管原生图标）。
      *

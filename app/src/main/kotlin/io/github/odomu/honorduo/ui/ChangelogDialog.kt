@@ -71,6 +71,24 @@ internal object ChangelogGate {
         false
     }
 
+    /** 诊断：已处理的 versionCode；-1 表示还没有记录（真·首次安装）。 */
+    fun handledVersionCode(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY_HANDLED_VERSION)) {
+            prefs.getInt(KEY_HANDLED_VERSION, -1)
+        } else {
+            -1
+        }
+    }
+
+    /** 诊断：下次启动是否仍会弹更新日志。判定与 [shouldShow] 相同，但绝不写盘。 */
+    fun willPrompt(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = BuildConfig.VERSION_CODE
+        if (!prefs.contains(KEY_HANDLED_VERSION)) return !isFreshInstall(context)
+        return prefs.getInt(KEY_HANDLED_VERSION, current) != current
+    }
+
     /** 记为已处理：重启作用域成功后调用，本版本不再弹窗。 */
     fun acknowledge(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -203,6 +203,7 @@ internal object ShadeHook {
         if (weather) {
             val w = weatherText()
             if (w.isNotEmpty()) {
+                WeatherManager.onShadeWeatherApplied()
                 if (extra.isNotEmpty()) extra.append(' ')
                 extra.append(w)
             }
@@ -331,7 +332,7 @@ internal object ShadeHook {
     private fun weatherText(): String {
         val data = WeatherManager.data
         if (data == null) {
-            appContext()?.let { WeatherManager.fetchAsync(it) }
+            appContext()?.let { WeatherManager.fetchAsync(it, trigger = "面板") }
             return ""
         }
         val style = TrioConfig.appearance().shadeWeatherStyle

@@ -55,9 +55,46 @@ internal object ConflictScanner {
 
     suspend fun scan(context: Context, selfPackage: String): ConflictScan =
         withContext(Dispatchers.IO) {
-            runCatching { scanBlocking(context, selfPackage) }
+            val result = runCatching { scanBlocking(context, selfPackage) }
                 .getOrElse { ConflictScan.Failed(it.message ?: it.javaClass.simpleName) }
+            lastScanAt = System.currentTimeMillis()
+            when (result) {
+                is ConflictScan.Found -> {
+                    lastScanOk = true
+                    lastScanFound = result.modules.size
+                    lastScanDetail = result.modules.joinToString(", ") { it.label }
+                }
+                ConflictScan.Empty -> {
+                    lastScanOk = true
+                    lastScanFound = 0
+                    lastScanDetail = ""
+                }
+                is ConflictScan.Failed -> {
+                    lastScanOk = false
+                    lastScanFound = 0
+                    lastScanDetail = result.detail?.take(200).orEmpty()
+                }
+                ConflictScan.Loading -> Unit
+            }
+            result
         }
+
+    /** 最近一次冲突检测的结果，供诊断页显示；只存本进程内存。 */
+    @Volatile
+    var lastScanAt: Long = 0L
+        private set
+
+    @Volatile
+    var lastScanOk: Boolean = false
+        private set
+
+    @Volatile
+    var lastScanFound: Int = 0
+        private set
+
+    @Volatile
+    var lastScanDetail: String = ""
+        private set
 
     private fun scanBlocking(context: Context, selfPackage: String): ConflictScan {
         val paths = probeDatabasePaths()

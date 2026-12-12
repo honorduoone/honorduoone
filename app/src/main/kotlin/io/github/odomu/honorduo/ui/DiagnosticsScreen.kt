@@ -73,6 +73,9 @@ internal fun LazyListScope.diagnosticsTab(
     diagRows(R.string.diag_section_device, data?.device)
     diagRows(R.string.diag_section_module, data?.module)
     diagRows(R.string.diag_section_framework, data?.framework)
+    diagRows(R.string.diag_section_selfcheck, data?.selfCheck)
+    diagRows(R.string.diag_section_app, data?.appStatus)
+    diagLines(R.string.diag_section_status, data?.status, R.string.diag_status_empty, mono = true)
 
     item { SectionTitle(stringResource(R.string.diag_section_hooks)) }
     item {

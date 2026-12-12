@@ -78,6 +78,38 @@ internal object TrioHooks {
             "HonorDuo installed, hooks=$hooked enabled=${TrioConfig.get().enabled}",
         )
         HookReport.finish()
+        startStatusTicker()
+    }
+
+    /** 状态快照的节奏。值不变时 [HookReport.setStatus] 不写盘，稳态下几乎没有开销。 */
+    private const val STATUS_TICK_MS = 10_000L
+
+    private var sStatusTickerPosted = false
+
+    /**
+     * 低频状态快照：把已经发布到内存里的读数抄进诊断页。
+     *
+     * 这里不新增任何采样或反射调用，只读 [TrioState] 的静态字段和各 hook 自己维护的
+     * 计数器；Wi-Fi/电池/行布局/图标替换/天气侧状态因此不需要为诊断多跑一遍宿主。
+     */
+    private fun startStatusTicker() {
+        if (sStatusTickerPosted) return
+        sStatusTickerPosted = true
+        val handler = Handler(Looper.getMainLooper())
+        handler.post(object : Runnable {
+            override fun run() {
+                runCatching { reportStatus() }
+                handler.postDelayed(this, STATUS_TICK_MS)
+            }
+        })
+    }
+
+    private fun reportStatus() {
+        HookReport.setStatus("wifi", TrioState.wifiStatusLine())
+        HookReport.setStatus("battery", TrioState.batteryStatusLine())
+        HookReport.setStatus("rows", StatusBarRowManager.statusLines().joinToString(" | "))
+        HookReport.setStatus("icons", StatusBarIconHook.statusLines())
+        HookReport.setStatus("weather", WeatherManager.statusLine())
     }
 
     private fun applyConfigChange() {
