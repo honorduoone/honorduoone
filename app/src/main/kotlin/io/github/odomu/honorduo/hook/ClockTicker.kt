@@ -52,8 +52,6 @@ internal object ClockTicker {
 
     private var weekdayFormat: SimpleDateFormat? = null
 
-    private var is24Hour = true
-
     @Synchronized
     fun start(context: Context) {
         if (started) return
@@ -64,7 +62,6 @@ internal object ClockTicker {
         val locale = if (locales.size() > 0) locales[0] else Locale.getDefault()
         dateFormat = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
         weekdayFormat = SimpleDateFormat("EEEE", locale)
-        is24Hour = AndroidDateFormat.is24HourFormat(app)
         main.post { tick() }
     }
 
@@ -176,18 +173,7 @@ internal object ClockTicker {
      * clock follows the system setting, and a second clock that disagreed with
      * every other one on the phone would read as a bug.
      */
-    private fun seconds(): Boolean = TrioConfig.appearance().clockSeconds
-
-    private fun format(now: java.util.Date): String {
-        if (!seconds()) {
-            return timeFormat?.format(now).orEmpty()
-        }
-        // A separate pattern rather than a flag on the locale formatter: the system
-        // format is "the time without seconds", and there is no portable way to ask it
-        // for one more field. The 24-hour choice is still the system's.
-        val pattern = if (is24Hour) "HH:mm:ss" else "h:mm:ss"
-        return SimpleDateFormat(pattern, Locale.getDefault()).format(now)
-    }
+    private fun format(now: java.util.Date): String = timeFormat?.format(now).orEmpty()
 
     /** Milliseconds from now to the top of the next minute. */
     private fun millisToNextMinute(): Long {

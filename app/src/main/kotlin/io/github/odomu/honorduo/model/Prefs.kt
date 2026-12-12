@@ -785,17 +785,11 @@ object Prefs {
     const val KEY_CLOCK_SIZE = "clock_size"
 
     /** Font weight of the time, on the same reasoning as [KEY_CLOCK_SIZE]. */
-    /**
-     * Adds seconds to the time the capsule draws, and ticks the clock every second
-     * instead of every minute.
-     */
-    const val KEY_CLOCK_SECONDS = "clock_seconds"
-
     const val KEY_CLOCK_WEIGHT = "clock_weight"
 
     /**
      *
-     * A second line rather than part of [KEY_CLOCK_SECONDS]' text: the time is what the
+     * A second line rather than part of the time itself: the time is what the
      * slot is sized for, and the date is optional information the user may want without
      * touching the clock's own setting.
      */
@@ -1427,8 +1421,6 @@ object Prefs {
     /** Font weight of the time, matching [DEF_VALUE_WEIGHT]. */
     const val DEF_CLOCK_WEIGHT = DEF_FONT_WEIGHT
 
-    const val DEF_CLOCK_SECONDS = false
-
     /** The date line ships off: the clock's shipped look is the time alone. */
     const val DEF_CLOCK_DATE = false
 
@@ -1477,7 +1469,12 @@ object Prefs {
     const val MAX_CLOCK_OFFSET = 50
     const val MIN_CLOCK_LUNAR_GAP = 0
     const val MAX_CLOCK_LUNAR_GAP = 30
-    const val MIN_CLOCK_ROW_GAP = 0
+    /**
+     * 附加行与时间之间的间距，单位 dp。
+     *
+     * 下限放开到 -10：负值让附加行贴到时间上方、允许轻微重叠，0 对不少用户仍然偏松。
+     */
+    const val MIN_CLOCK_ROW_GAP = -10
     const val MAX_CLOCK_ROW_GAP = 16
 
     /** Font size of the centred network type. */

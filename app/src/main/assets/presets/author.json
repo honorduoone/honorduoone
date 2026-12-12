@@ -6,7 +6,6 @@
   "signal_pitch_pct": 100,
   "merge_icons": true,
   "type_suffix_scale": 67,
-  "clock_seconds": false,
   "replace_wifi_icon": true,
   "show_value@capsule": true,
   "signal_bar_width_pct": 100,

@@ -428,9 +428,6 @@ class TrioSettings {
     @JvmField
     var perfRunning = false
 
-    /** Seconds in the drawn time - see [Prefs.KEY_CLOCK_SECONDS]. */
-    var clockSeconds = Prefs.DEF_CLOCK_SECONDS
-
     /** Date line above the drawn time - see [Prefs.KEY_CLOCK_DATE]. */
     @JvmField
     var clockDate = Prefs.DEF_CLOCK_DATE
@@ -577,7 +574,6 @@ class TrioSettings {
             capGap = Prefs.DEF_CAP_GAP
             perfPower = Prefs.DEF_PERF_POWER
             perfRunning = Prefs.DEF_PERF_RUNNING
-            clockSeconds = Prefs.DEF_CLOCK_SECONDS
             clockDate = Prefs.DEF_CLOCK_DATE
             clockWeekday = Prefs.DEF_CLOCK_WEEKDAY
             clockTopOffsetX = Prefs.DEF_CLOCK_TOP_OFFSET_X
@@ -842,7 +838,6 @@ class TrioSettings {
             )
             s.perfPower = p.getBoolean(Prefs.KEY_PERF_POWER, Prefs.DEF_PERF_POWER)
             s.perfRunning = p.getBoolean(Prefs.KEY_PERF_RUNNING, Prefs.DEF_PERF_RUNNING)
-            s.clockSeconds = p.getBoolean(Prefs.KEY_CLOCK_SECONDS, Prefs.DEF_CLOCK_SECONDS)
             s.clockDate = p.getBoolean(Prefs.KEY_CLOCK_DATE, Prefs.DEF_CLOCK_DATE)
             s.clockWeekday = p.getBoolean(Prefs.KEY_CLOCK_WEEKDAY, Prefs.DEF_CLOCK_WEEKDAY)
             s.clockTopOffsetX = Prefs.clamp(p.getInt(Prefs.KEY_CLOCK_TOP_OFFSET_X, Prefs.DEF_CLOCK_TOP_OFFSET_X), Prefs.MIN_CLOCK_OFFSET, Prefs.MAX_CLOCK_OFFSET)
@@ -1227,7 +1222,6 @@ class TrioSettings {
             )
             s.perfPower = bundle.getBoolean(Prefs.KEY_PERF_POWER, Prefs.DEF_PERF_POWER)
             s.perfRunning = bundle.getBoolean(Prefs.KEY_PERF_RUNNING, Prefs.DEF_PERF_RUNNING)
-            s.clockSeconds = bundle.getBoolean(Prefs.KEY_CLOCK_SECONDS, Prefs.DEF_CLOCK_SECONDS)
             s.clockDate = bundle.getBoolean(Prefs.KEY_CLOCK_DATE, Prefs.DEF_CLOCK_DATE)
             s.clockWeekday = bundle.getBoolean(Prefs.KEY_CLOCK_WEEKDAY, Prefs.DEF_CLOCK_WEEKDAY)
             s.clockTopOffsetX = Prefs.clamp(bundle.getInt(Prefs.KEY_CLOCK_TOP_OFFSET_X, Prefs.DEF_CLOCK_TOP_OFFSET_X), Prefs.MIN_CLOCK_OFFSET, Prefs.MAX_CLOCK_OFFSET)
@@ -1692,7 +1686,6 @@ class TrioSettings {
         s.capGap = capGap
         s.perfPower = perfPower
         s.perfRunning = perfRunning
-        s.clockSeconds = clockSeconds
         s.clockDate = clockDate
         s.clockWeekday = clockWeekday
         s.clockTopOffsetX = clockTopOffsetX
@@ -1863,7 +1856,6 @@ class TrioSettings {
             Prefs.KEY_CAP_GAP -> capGap = src.capGap
             Prefs.KEY_PERF_POWER -> perfPower = src.perfPower
             Prefs.KEY_PERF_RUNNING -> perfRunning = src.perfRunning
-            Prefs.KEY_CLOCK_SECONDS -> clockSeconds = src.clockSeconds
             Prefs.KEY_CLOCK_DATE -> clockDate = src.clockDate
             Prefs.KEY_CLOCK_WEEKDAY -> clockWeekday = src.clockWeekday
             Prefs.KEY_CLOCK_TOP_OFFSET_X -> clockTopOffsetX = src.clockTopOffsetX
@@ -2033,7 +2025,6 @@ class TrioSettings {
         putInt(Prefs.KEY_CAP_GAP, capGap)
         putBoolean(Prefs.KEY_PERF_POWER, perfPower)
         putBoolean(Prefs.KEY_PERF_RUNNING, perfRunning)
-        putBoolean(Prefs.KEY_CLOCK_SECONDS, clockSeconds)
         putBoolean(Prefs.KEY_CLOCK_DATE, clockDate)
         putBoolean(Prefs.KEY_CLOCK_WEEKDAY, clockWeekday)
         putInt(Prefs.KEY_CLOCK_TOP_OFFSET_X, clockTopOffsetX)
@@ -2194,7 +2185,6 @@ class TrioSettings {
             capGap == other.capGap &&
             perfPower == other.perfPower &&
             perfRunning == other.perfRunning &&
-            clockSeconds == other.clockSeconds &&
             clockDate == other.clockDate &&
             clockWeekday == other.clockWeekday &&
             clockTopOffsetX == other.clockTopOffsetX &&

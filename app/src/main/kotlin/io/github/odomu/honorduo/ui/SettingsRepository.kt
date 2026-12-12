@@ -329,8 +329,6 @@ class SettingsRepository(context: Context) {
     fun setPerfPower(value: Boolean) = writeBoolean(Prefs.KEY_PERF_POWER, value)
     /** Keep the power readout while unplugged - see [Prefs.KEY_PERF_RUNNING]. */
     fun setPerfRunning(value: Boolean) = writeBoolean(Prefs.KEY_PERF_RUNNING, value)
-    /** Seconds in the drawn time - see [Prefs.KEY_CLOCK_SECONDS]. */
-    fun setClockSeconds(value: Boolean) = writeBoolean(Prefs.KEY_CLOCK_SECONDS, value)
     /** Date line above the drawn time - see [Prefs.KEY_CLOCK_DATE]. */
     fun setClockDate(value: Boolean) = writeBoolean(Prefs.KEY_CLOCK_DATE, value)
     /** Weekday beside the date - see [Prefs.KEY_CLOCK_WEEKDAY]. */
@@ -644,7 +642,6 @@ class SettingsRepository(context: Context) {
             prefs.putBoolean(Prefs.KEY_DATA_SIM_ONLY, snapshot.dataSimOnly)
             prefs.putBoolean(Prefs.KEY_PERF_POWER, snapshot.perfPower)
             prefs.putBoolean(Prefs.KEY_PERF_RUNNING, snapshot.perfRunning)
-            prefs.putBoolean(Prefs.KEY_CLOCK_SECONDS, snapshot.clockSeconds)
             prefs.putBoolean(Prefs.KEY_CLOCK_DATE, snapshot.clockDate)
             prefs.putBoolean(Prefs.KEY_CLOCK_WEEKDAY, snapshot.clockWeekday)
             // 时钟的偏移、行距、农历、日期/星期格式与各自颜色。恢复备份时会一并推送，

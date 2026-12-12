@@ -273,7 +273,6 @@ class TrioAppearance(c: TrioSettings) {
 
     /** 控制中心音量条长按弹媒体输出弹窗；见 [Prefs.KEY_CC_VOLUME_LONGPRESS]。 */
     @JvmField val ccVolumeLongpress: Boolean = c.ccVolumeLongpress
-    @JvmField val clockSeconds: Boolean = c.clockSeconds
 
     /** The date is drawn on its own line above the time. */
     @JvmField val clockDate: Boolean = c.clockDate
@@ -721,11 +720,11 @@ class TrioAppearance(c: TrioSettings) {
     /**
      * Whether the bar's clock shows anything the ROM's own clock cannot.
      *
-     * 只看内容开关：秒、日期、星期、农历、天气全关时，原生时钟一律原样保留，
+     * 只看内容开关：日期、星期、农历、天气全关时，原生时钟一律原样保留，
      * 字号/偏移/颜色这些样式调整不足以换掉原生时钟——否则用户把内容全关了，
      * 时钟还是被改写。
      */
-    fun drawsBarClock(): Boolean = clockSeconds || clockDate || clockWeekday ||
+    fun drawsBarClock(): Boolean = clockDate || clockWeekday ||
         clockLunar || clockWeather
 
     /**

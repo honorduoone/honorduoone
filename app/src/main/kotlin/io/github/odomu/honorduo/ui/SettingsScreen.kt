@@ -284,6 +284,8 @@ fun SettingsScreen(repository: SettingsRepository) {
     // 搜索词跨 Tab 保留（回来还能接着挑），跳转目标只在这次弹层里有效。
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     var pendingControl by remember { mutableStateOf<ContentControl?>(null) }
+    // 搜索命中的尺寸滑杆：它可能因为自己的开关没开而整行不显示，跳过去要把它显出来。
+    var pendingSlider by remember { mutableStateOf<SliderSpec?>(null) }
 
     // The section the page is on *is* the top of the back stack, rather than a
     // second piece of state kept in step with it: the strip and the system back
@@ -662,11 +664,13 @@ fun SettingsScreen(repository: SettingsRepository) {
                                     onQueryChange = { settingsQuery = it },
                                     onOpenPart = { part ->
                                         pendingControl = null
+                                        pendingSlider = null
                                         activeSettingPart = part
                                     },
                                     onOpenControl = { control ->
                                         // 搜索结果直接打开它所属的分区，并记住要标出的那一行。
                                         keyboard?.hide()
+                                        pendingSlider = null
                                         if (control.owner == TrioSettingsPart.Debug) {
                                             // 调试行铺在关于页的卡片里，没有弹层可开。
                                             pendingControl = null
@@ -675,6 +679,12 @@ fun SettingsScreen(repository: SettingsRepository) {
                                             pendingControl = control
                                             activeSettingPart = control.owner
                                         }
+                                    },
+                                    onOpenSlider = { owner, spec ->
+                                        keyboard?.hide()
+                                        pendingControl = null
+                                        pendingSlider = spec
+                                        activeSettingPart = owner
                                     },
                                     onOpenAbout = {
                                         keyboard?.hide()
@@ -802,10 +812,12 @@ fun SettingsScreen(repository: SettingsRepository) {
                     onDismiss = {
                         activeSettingPart = null
                         pendingControl = null
+                        pendingSlider = null
                     },
                     onDismissFinished = {
                         activeSettingPart = null
                         pendingControl = null
+                        pendingSlider = null
                     },
                     preview = {
                         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -815,6 +827,7 @@ fun SettingsScreen(repository: SettingsRepository) {
                     },
                     // 只有目标行的 owner 就是当前分区时才定位，避免残留到别的分区上。
                     highlight = pendingControl?.takeIf { it.owner == activePart },
+                    highlightSlider = pendingSlider,
                 )
             }
 
@@ -1695,6 +1708,7 @@ private fun SettingsSearchResults(
     appearance: TrioAppearance,
     onOpenControl: (ContentControl) -> Unit,
     onOpenPart: (TrioSettingsPart) -> Unit,
+    onOpenSlider: (TrioSettingsPart, SliderSpec) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLayout: () -> Unit,
 ) {
@@ -1733,13 +1747,16 @@ private fun SettingsSearchResults(
         val summaryRes = spec.summaryRes(appearance)
         val title = stringResource(titleRes)
         val summary = stringResource(summaryRes)
-        val partLabel = stringResource(spec.editorOwner.labelRes)
+        // 滑杆的归属按 part 解析：带 part 的行住在那一件组件的弹层里（钟面间距在
+        // 「时钟」弹层），只有 part 为空的通用行才用 editorOwner。直接拿 editorOwner
+        // 会把它们指到外观弹层——那里面根本没有这一行。
+        val owner = spec.part?.let { TrioSettingsPart.of(it) } ?: spec.editorOwner
+        val partLabel = stringResource(owner.labelRes)
         if (entries.any { it.title == title && it.partLabel == partLabel }) continue
         if (hits(title, summary, titleRes, summaryRes)) {
             entries += SettingSearchEntry(title, summary, partLabel) {
                 // 调试行没有弹层，跳到关于页的调试卡。
-                if (spec.editorOwner == TrioSettingsPart.Debug) onOpenAbout()
-                else onOpenPart(spec.editorOwner)
+                if (owner == TrioSettingsPart.Debug) onOpenAbout() else onOpenSlider(owner, spec)
             }
         }
     }
@@ -1964,6 +1981,7 @@ private fun LazyListScope.settingsTab(
     onQueryChange: (String) -> Unit,
     onOpenPart: (TrioSettingsPart) -> Unit,
     onOpenControl: (ContentControl) -> Unit,
+    onOpenSlider: (TrioSettingsPart, SliderSpec) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenLayout: () -> Unit,
 ) {
@@ -1972,7 +1990,11 @@ private fun LazyListScope.settingsTab(
     // 搜索框永远是第一项；输入为空时下面的卡片列表保持原样。
     item { SettingsSearchField(query, onQueryChange) }
     if (query.isNotBlank()) {
-        item { SettingsSearchResults(query, a, onOpenControl, onOpenPart, onOpenAbout, onOpenLayout) }
+        item {
+            SettingsSearchResults(
+                query, a, onOpenControl, onOpenPart, onOpenSlider, onOpenAbout, onOpenLayout,
+            )
+        }
         return
     }
 
@@ -2195,9 +2217,10 @@ private fun LazyListScope.aboutTab(
             // 调试项集中在这里：碰撞盒与形变进度原先在外观弹层里，日志在这一张卡，
             // 三件都是核对/排查用的，不属于任何一件字形组件。
             ContentControlRow(ContentControl.ShowCollisionBox, settings, update)
-            val a = TrioAppearance.of(settings)
+            // 调试行不跟随功能开关隐藏：搜索「形变调试进度」跳到这里时必须看得到这一行，
+            // 否则结果会指向一张空卡片。
             slidersForEditor(TrioSettingsPart.Debug).forEach { spec ->
-                if (spec.enabled(a)) SliderRow(spec, settings, update)
+                SliderRow(spec, settings, update)
             }
             SwitchPreference(
                 checked = settings.debugLog,

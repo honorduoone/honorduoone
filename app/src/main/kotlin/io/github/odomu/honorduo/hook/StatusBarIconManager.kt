@@ -140,7 +140,9 @@ internal object StatusBarIconManager {
         // 处理（主线程下一轮）。任一为假就不藏——宁可让宿主的电池多亮一帧，也不能
         // 在 AOD 里藏掉一颗没人接回来的电池。
         id == batteryId -> a.glyph && ((sScreenOn && ScreenStateTracker.isScreenOn) || !a.aodNativeBar)
-        id == clockId -> a.barClockHidden || (a.glyph && a.hidesStatusClock()) || BarClockManager.isClockAttached
+        // 时钟不再被替换：本模块直接画进原生时钟里，日常必须让它保持可见；
+        // 只有「隐藏状态栏时钟」和字形占走时钟位这两种情况才交给宿主按 GONE 处理。
+        id == clockId -> a.barClockHidden || (a.glyph && a.hidesStatusClock())
         else -> false
     }
 

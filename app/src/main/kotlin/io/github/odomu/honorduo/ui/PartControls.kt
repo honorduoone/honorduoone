@@ -809,6 +809,8 @@ internal fun PartSettingsSheet(
     preview: (@Composable () -> Unit)? = null,
     ringSettings: TrioSettings = settings,
     highlight: ContentControl? = null,
+    /** 搜索命中、但可能被自己的开关藏起来的尺寸行；为它破一次「关掉就不显示」。 */
+    highlightSlider: SliderSpec? = null,
 ) {
     val a = TrioAppearance.of(settings)
     val rows = slidersForEditor(part)
@@ -833,8 +835,8 @@ internal fun PartSettingsSheet(
     // 行在滚动内容里的坐标要等布局完成才知道，所以先等几帧；等不到
     // （这一行被开关挡住了）就只打开分区，不做假的滚动。
     var highlightY by remember(highlight) { mutableStateOf(-1f) }
-    LaunchedEffect(highlight) {
-        if (highlight == null) return@LaunchedEffect
+    LaunchedEffect(highlight, highlightSlider) {
+        if (highlight == null && highlightSlider == null) return@LaunchedEffect
         var waited = 0
         while (highlightY < 0f && waited < 400) {
             delay(32)
@@ -906,9 +908,25 @@ internal fun PartSettingsSheet(
                 // 先尺寸、后颜色：原先把「状态颜色」的开关与阈值排在尺寸滑杆之前，
                 // 色块却排在其后，同一组设置被尺寸行劈成两半，读起来要来回跳。
                 rows.forEach { spec ->
-                    // A row whose setting is off is not shown at all, not greyed.
-                    if (spec.enabled(a)) {
-                        SliderRow(spec, settings, update)
+                    // A row whose setting is off is not shown at all, not greyed -
+                    // except the row the search jumped to, which must be there or the
+                    // result would point at nothing.
+                    if (spec.enabled(a) || spec === highlightSlider) {
+                        if (spec === highlightSlider) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { highlightY = it.positionInParent().y }
+                                    .background(
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                        RoundedCornerShape(14.dp),
+                                    ),
+                            ) {
+                                SliderRow(spec, settings, update)
+                            }
+                        } else {
+                            SliderRow(spec, settings, update)
+                        }
                     }
                 }
 

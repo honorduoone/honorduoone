@@ -173,7 +173,6 @@ internal enum class ContentControl(val owner: TrioSettingsPart) {
     Fps(TrioSettingsPart.Readouts),
     Clock(TrioSettingsPart.Clock),
     ClockLunar(TrioSettingsPart.Clock),
-    ClockSeconds(TrioSettingsPart.Clock),
     ClockDate(TrioSettingsPart.Clock),
     ClockDateFormat(TrioSettingsPart.Clock),
     ClockWeekday(TrioSettingsPart.Clock),
@@ -337,7 +336,6 @@ internal fun ContentControl.searchLabel(): ContentSearchLabel? = when (this) {
     ContentControl.Clock -> ContentSearchLabel(R.string.ring_position_clock)
     ContentControl.HideStatusClock -> ContentSearchLabel(R.string.hide_status_clock_title, R.string.hide_status_clock_summary)
     ContentControl.ClockLunar -> ContentSearchLabel(R.string.clock_lunar_title, R.string.clock_lunar_summary)
-    ContentControl.ClockSeconds -> ContentSearchLabel(R.string.clock_seconds_title, R.string.clock_seconds_summary)
     ContentControl.ClockDate -> ContentSearchLabel(R.string.clock_date_title, R.string.clock_date_summary)
     ContentControl.ClockDateFormat -> ContentSearchLabel(R.string.clock_date_format_title)
     ContentControl.ClockWeekday -> ContentSearchLabel(R.string.clock_weekday_title, R.string.clock_weekday_summary)
@@ -874,12 +872,6 @@ private fun ContentControlRowBody(
             summaryRes = R.string.clock_lunar_summary,
             dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
         ) { value -> update { it.setClockLunar(value) } }
-        ContentControl.ClockSeconds -> ContentToggle(
-            checked = settings.clockSeconds,
-            title = R.string.clock_seconds_title,
-            summaryRes = R.string.clock_seconds_summary,
-            dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
-        ) { value -> update { it.setClockSeconds(value) } }
         ContentControl.ClockDate -> ContentToggle(
             checked = settings.clockDate,
             title = R.string.clock_date_title,

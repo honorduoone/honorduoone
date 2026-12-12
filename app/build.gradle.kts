@@ -92,8 +92,11 @@ android {
         // 1.1.19（180）：5A 精确匹配、override 5 归为 5G、VPN 图标缩放、双排/环外
         // 制式测量一致、搜索命中隐藏行时自动展开。
         // 1.1.20（181）：诊断页补齐 14 项、天气广播强制重查、设置页位置调整。
-        versionCode = tagVersionCode ?: 181
-        versionName = tagVersionName ?: "1.1.20"
+        // 1.1.21（182）：移除「显示秒」；状态栏时钟的时间改回系统原生绘制，
+        // 日期/星期/农历/天气改为时间上方的附加行且不再改变时间；收起控制中心
+        // 不再闪烁；「上下间距」下限放宽到 -10dp；搜索修正尺寸行的跳转目标。
+        versionCode = tagVersionCode ?: 182
+        versionName = tagVersionName ?: "1.1.21"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

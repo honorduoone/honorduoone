@@ -4834,9 +4834,17 @@ object TrioRenderer {
 
 
     @JvmStatic
-    fun typefaceFor(weight: Int): Typeface {
-        val base = sFontFace ?: TEXT_BASE
-        return Typeface.create(base, weight, false)
+    /**
+     * 字形文字的字面。
+     *
+     * [base] 是宿主自己的字面：状态栏时钟原样重画时传进原生时钟的 typeface。
+     * [keepBase] 为真且用户没有安装模块字体时，直接返回宿主字面而不是在它上面
+     * 按 [weight] 重建——默认字重的那一行就是系统时钟本来的字重与字宽。
+     */
+    fun typefaceFor(weight: Int, base: Typeface? = null, keepBase: Boolean = false): Typeface {
+        if (keepBase && base != null && sFontFace == null) return base
+        val face = sFontFace ?: base ?: TEXT_BASE
+        return Typeface.create(face, weight, false)
     }
 
     /** The charging bolt outline, in 120x120 design units. */

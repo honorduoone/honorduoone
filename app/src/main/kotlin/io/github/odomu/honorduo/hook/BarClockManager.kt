@@ -11,18 +11,16 @@
 
 package io.github.odomu.honorduo.hook
 
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewParent
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.libxposed.api.XposedModule
@@ -34,49 +32,226 @@ import io.github.odomu.honorduo.render.TrioRenderer
 import io.github.odomu.honorduo.render.WeatherIconDrawer
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.Calendar
+import java.util.WeakHashMap
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Manages the custom status bar clock (two-line date/weekday/lunar/time),
- * its lifecycle, view mounting, overflow clipping, and stepping cadence.
- * Restored 100% to original classic logic.
+ * 状态栏时钟：在原生时钟的盒子里加一行附加内容（星期/日期/农历/天气）。
+ *
+ * 路线与 HonorDuo 798782b 一致：hook 原生时钟自己的 `onMeasure`/`onDraw`，
+ * 盒子沿用它的 padding 与宽度，就地绘制。区别在于**时间由宿主自己画**：
+ *
+ * - `onMeasure` 先让原生时钟量完自己，再在原高度上加一行附加内容、按需要加宽；
+ *   第一帧布局就是「时间行 + 附加行」的完整高度，不存在先窄后宽的二次布局。
+ * - `onDraw` 调原生绘制，时间用的是宿主自己的文本、typeface、textSize、
+ *   textScaleX、letterSpacing、颜色，一个参数都不改、一点缩放都不做；只把
+ *   画布平移回它本来的位置，再把附加行画在时间上方。
+ * - `clockSize` / `clockWeight` 只作用于附加行，时间不受影响。
  */
 internal object BarClockManager {
 
     private const val BAR_CLOCK_CLIP_DEPTH = 3
     private const val BAR_CLOCK_WIDTH_SHARE = 0.35f
-    private const val BAR_CLOCK_GAP = 0.28f
 
     /**
-     * Gap between the pieces of the date line - date, lunar, weekday - as a share of
-     * their text size.
-     *
-     * Tighter than [BAR_CLOCK_GAP], which separates a caption from the time: three short
-     * CJK runs at the caption's own gap read as three separate items rather than one line.
+     * Gap between the pieces of the caption row - date, lunar, weekday, weather - as a
+     * share of their text size.
      */
     private const val BAR_CLOCK_WORD_GAP = 0.16f
     private const val BAR_CLOCK_LINE_SPACING = 0.86f
     private const val BAR_CLOCK_MINUTE_LAG_MS = 250L
+    private const val BAR_CLOCK_PERIOD_MS = 60_000L
 
-    private var sBarClock: WeakReference<TextView>? = null
-    private var sBarClockView: BarClockView? = null
-    private var sBarClockLoop = false
-    private var sBarClockToken = 0
-    private var sBarClockPending = false
-    private val sBarClockClipped = ArrayList<Clipped>()
+    /** 诊断日志开关：定位完「收起控制中心后附加行晚一帧」后置回 false。 */
+    private const val CLOCK_LOG = false
+    private const val CLOCK_TAG = "HonorDuoClock"
+    private var sLastMeasureLog = ""
+    private var sLastDrawKey = ""
+    private var sAttachCount = 0
+
+    private fun clockMeasureLog(msg: String) {
+        if (!CLOCK_LOG) return
+        if (msg == sLastMeasureLog) return
+        sLastMeasureLog = msg
+        android.util.Log.i(CLOCK_TAG, msg)
+    }
+
+    private fun clockDrawLog(key: String) {
+        if (!CLOCK_LOG) return
+        if (key == sLastDrawKey) return
+        sLastDrawKey = key
+        android.util.Log.i(CLOCK_TAG, key)
+    }
+
+    /** 每颗原生时钟一份渲染器：它只算附加行，时间仍由原生时钟自己画。 */
+    private val sClocks = WeakHashMap<TextView, BarClockRenderer>()
+
+    /** 被本模块放开裁剪的父容器，以及它们原来的裁剪标志。 */
+    private val sClipped = WeakHashMap<ViewGroup, BooleanArray>()
+
+    private val sHandler = Handler(Looper.getMainLooper())
+    private val sTick = Runnable { sync() }
+
+    private var sClockClass: Class<*>? = null
+    private var sSetMeasuredDimension: Method? = null
 
     private var sOperatorWidth: Field? = null
     private var sPaddingLeft: Field? = null
     private var sPaddingRight: Field? = null
 
-    val isClockAttached: Boolean
-        get() = sBarClockView?.isAttachedToWindow == true
+    /** 日期/星期/农历在同一个分钟内的复用，避免每次 measure 都重新格式化。 */
+    private var sTexts: Array<String>? = null
+    private var sTextsBucket = Long.MIN_VALUE
+    private var sTextsKey = -1
 
-    fun noteNativeClock(clock: TextView) {
-        sBarClock = WeakReference(clock)
+    fun install(module: XposedModule, clockClass: Class<*>): Int {
+        sClockClass = clockClass
+        val measure = clockMethod(clockClass, "onMeasure", 2)
+        val draw = clockMethod(clockClass, "onDraw", 1)
+        sSetMeasuredDimension = Refl.method(
+            View::class.java, "setMeasuredDimension",
+            Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!,
+        )
+        var count = 0
+        // 两个方法必须成对接管：只加高度不改绘制会留下一条空带，只改绘制不加高度
+        // 则附加行会被原生盒子裁掉。
+        if (measure != null && draw != null && sSetMeasuredDimension != null) {
+            count += TrioHooks.hook(module, measure, "honorduo-clock-measure") { chain ->
+                val result = chain.proceed()
+                val native = chain.thisObject as? TextView
+                val a = TrioConfig.appearance()
+                if (native != null && isBarClock(native) && usesRenderer(native, a)) {
+                    val widthSpec = (chain.getArg(0) as? Number)?.toInt() ?: return@hook result
+                    val heightSpec = (chain.getArg(1) as? Number)?.toInt() ?: return@hook result
+                    val renderer = sClocks.getOrPut(native) { BarClockRenderer() }
+                    allowOverflow(native)
+                    renderer.apply(a, native)
+                    val nativeH = native.measuredHeight
+                    renderer.measure(native, View.MeasureSpec.getSize(widthSpec))
+                    // 高度直接沿用原生测量结果：不向父容器要更多高度，过渡期被
+                    // EXACTLY 夹短也不会把附加行夹掉。
+                    invokeSetMeasured(native, renderer.boxWidth, nativeH)
+                    clockMeasureLog(
+                        "measure ${View.MeasureSpec.toString(heightSpec)} " +
+                            "native=${native.measuredWidth}x$nativeH " +
+                            "box=${renderer.boxWidth}x${renderer.boxHeight} " +
+                            "text=${native.textSize} capSize=${renderer.debugCaptionSize} " +
+                            "capLine=${renderer.debugCaptionLine}",
+                    )
+                }
+                result
+            }
+            count += TrioHooks.hook(module, draw, "honorduo-clock-draw") { chain ->
+                val native = chain.thisObject as? TextView
+                if (native == null || !isBarClock(native)) {
+                    chain.proceed()
+                } else {
+                    val a = TrioConfig.appearance()
+                    val renderer = if (usesRenderer(native, a)) sClocks[native] else null
+                    val canvas = chain.getArg(0) as? Canvas
+                    if (renderer != null && canvas != null) {
+                        clockDrawLog(
+                            "draw caption capSize=${renderer.debugCaptionSize} " +
+                                "line=${renderer.debugCaptionLine} h=${native.height}",
+                        )
+                        // 时间仍由宿主画：只补偿加宽带来的水平对齐差，垂直方向一点不动。
+                        val save = canvas.save()
+                        try {
+                            canvas.translate(renderer.drawDx(native), 0f)
+                            chain.proceed()
+                        } finally {
+                            canvas.restoreToCount(save)
+                        }
+                        renderer.drawCaption(canvas, native)
+                        null
+                    } else {
+                        clockDrawLog("draw native only")
+                        chain.proceed()
+                    }
+                }
+            }
+        }
+        count += TrioHooks.hook(
+            module, TrioHooks.methodNamed(clockClass, "onAttachedToWindow", 0),
+            "honorduo-clock-face",
+        ) { chain ->
+            val result = chain.proceed()
+            val self = chain.thisObject
+            if (self is TextView) {
+                if (!StatusBarIconManager.idsResolved) {
+                    StatusBarIconManager.resolveIds(self.resources)
+                }
+                if (self.id == StatusBarIconManager.clockId) {
+                    if (self.typeface != null) {
+                        TrioRenderer.adoptSystemTypeface(self.typeface)
+                        TrioHooks.invalidateHosts()
+                    }
+                    sAttachCount++
+                    if (CLOCK_LOG) {
+                        android.util.Log.i(
+                            CLOCK_TAG,
+                            "attach #$sAttachCount id=${self.id} text=${self.textSize} " +
+                                "w=${self.width} h=${self.height}",
+                        )
+                    }
+                    noteNativeClock(self)
+                    sync(TrioConfig.appearance())
+                }
+            }
+            result
+        }
+        count += TrioHooks.hook(
+            module, TrioHooks.methodNamed(clockClass, "onDetachedFromWindow", 0),
+            "honorduo-clock-detach",
+        ) { chain ->
+            val result = chain.proceed()
+            val self = chain.thisObject
+            if (self is TextView) {
+                val removed = sClocks.remove(self)
+                if (removed != null && sClocks.isEmpty()) restoreOverflow()
+                if (removed != null) scheduleTick()
+            }
+            result
+        }
+        return count
+    }
+
+    /**
+     * 在时钟类及其父类里找方法，但**不越过 `View`**。
+     *
+     * 接管 measure/draw 必须落在时钟类自己或 `TextView` 上；一路走到 `View`
+     * 就成了「系统界面里每一个 View 的 measure 都过一遍模块」。找不到就一个都
+     * 不挂，保持原生时钟。
+     */
+    private fun clockMethod(cls: Class<*>, name: String, arity: Int): Method? {
+        var k: Class<*>? = cls
+        while (k != null && k != View::class.java && k != Any::class.java) {
+            val found = k.declaredMethods.firstOrNull {
+                it.name == name && it.parameterTypes.size == arity
+            }
+            if (found != null) {
+                found.isAccessible = true
+                return found
+            }
+            k = k.superclass
+        }
+        return null
+    }
+
+    private fun invokeSetMeasured(view: View, width: Int, height: Int) {
+        try {
+            sSetMeasuredDimension?.invoke(view, width, height)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun isBarClock(clock: TextView): Boolean {
+        val cls = sClockClass ?: return false
+        return cls.isInstance(clock) && clock.id == StatusBarIconManager.clockId
     }
 
     fun hookPivotXY(module: XposedModule, cl: ClassLoader): Int {
@@ -126,6 +301,14 @@ internal object BarClockManager {
         }
     }
 
+    fun noteNativeClock(clock: TextView) {
+        if (!StatusBarIconManager.idsResolved) {
+            StatusBarIconManager.resolveIds(clock.resources)
+        }
+        if (clock.id != StatusBarIconManager.clockId) return
+        sClocks.getOrPut(clock) { BarClockRenderer() }
+    }
+
     fun sync(a: TrioAppearance = TrioConfig.appearance()) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Handler(Looper.getMainLooper()).post { sync(a) }
@@ -136,417 +319,357 @@ internal object BarClockManager {
         } catch (_: Throwable) {}
     }
 
-    /**
-     * 反色变化只换墨水色：不解算排版、不 requestLayout。
-     *
-     * 下拉过程 refreshTint 逐帧回调，若走 [sync] → apply() 里 ink 变化会逐帧
-     * solve + requestLayout 时钟及其父容器，下拉被整条状态栏的逐帧重排拖卡。
-     */
+    /** 反色只换墨水色：不重新解算、不 requestLayout。 */
     fun refreshInk() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Handler(Looper.getMainLooper()).post { refreshInk() }
             return
         }
-        sBarClockView?.refreshInk()
+        val a = TrioConfig.appearance()
+        for ((native, renderer) in sClocks) {
+            val ink = native.currentTextColor
+            val isDark = TrioRenderer.isDarkBackground(ink)
+            renderer.refreshInk(
+                ink,
+                weekdayColor = if (isDark) a.clockWeekdayColorOnDark else a.clockWeekdayColorOnLight,
+                dateColor = if (isDark) a.clockDateColorOnDark else a.clockDateColorOnLight,
+                lunarColor = if (isDark) a.clockLunarColorOnDark else a.clockLunarColorOnLight,
+                weatherColor = if (isDark) a.clockWeatherColorOnDark else a.clockWeatherColorOnLight,
+            )
+        }
     }
 
     private fun syncNow(a: TrioAppearance) {
-        var native = sBarClock?.get()
-        // Detached trees retain their internal parent links. Attachment, not a non-null
-        // parent, decides whether this clock can still host a visible replacement.
-        // (HonorDuo 7489aa8)
-        if (native != null && !native.isAttachedToWindow) {
-            sBarClock = null
-            native = null
-        }
-        if (native == null) {
-            val contents = StatusBarIconManager.contentsViewGroup
-            val clockId = StatusBarIconManager.clockId
-            if (contents != null && clockId != 0) {
-                native = contents.findViewById(clockId) as? TextView
-                if (native != null) {
-                    sBarClock = WeakReference(native)
-                }
+        val detached = ArrayList<TextView>()
+        for ((native, renderer) in sClocks) {
+            if (!native.isAttachedToWindow) {
+                detached.add(native)
+                continue
             }
-        }
-        // A view we already put in the bar is evidence enough: the lookup above can fail
-        // for a frame while the host swaps trees, and dropping the clock then was how a
-        // rotation or a pull-down left the corner empty for good. (HonorDuo 7489aa8)
-        val live = sBarClockView?.takeIf { it.parent != null && it.isAttachedToWindow }
-        if (!a.enabled || StatusBarRowManager.suppressed || (native == null && live == null) ||
-            a.barClockHidden || (a.glyph && a.hidesStatusClock()) || !a.drawsBarClock()
-        ) {
-            removeBarClock()
-            // Releasing would undo the user's own "hide the bar clock" switch, which is
-            // the one case where nothing stands in for the view.
-            if (!a.barClockHidden) native?.let { StatusBarIconManager.release(it) }
-            return
-        }
-        if (native == null) return
-        val view = ensureBarClock(native)
-        if (view == null) {
-            // Only a clock that exists but is not laid out yet is worth retrying. A
-            // parentless one is re-resolved by the next row layout (see [requestOnLayout]);
-            // posting a retry for it resent the same failing pass forever on the main thread.
-            if (sBarClockView == null && !sBarClockPending && native.parent != null) {
-                sBarClockPending = true
-                native.post {
-                    sBarClockPending = false
-                    sync(TrioConfig.appearance())
-                }
+            if (usesRenderer(native, a)) {
+                if (renderer.apply(a, native)) native.requestLayout()
             }
-            return
+            native.invalidate()
         }
-        updateBarClock(view, a, native)
-        view.invalidate()
-        startBarClockLoop(view)
-    }
-
-    fun dropNow() {
-        sBarClockLoop = false
-        sBarClockToken++
-        val view = sBarClockView ?: return
-        sBarClockView = null
-        removeFromParent(view)
-        restoreClipping()
+        for (native in detached) {
+            sClocks.remove(native)
+        }
+        if (sClocks.isEmpty()) restoreOverflow()
+        scheduleTick()
     }
 
     fun onScreenStateChanged(screenOn: Boolean) {
         if (!screenOn) {
-            sBarClockLoop = false
+            sHandler.removeCallbacks(sTick)
         } else {
             sync(TrioConfig.appearance())
         }
     }
 
-    /**
-     * The bar's own clock is replaced whenever the host re-inflates the row, and no hook
-     * of ours sees that swap. A layout pass does, and this is what it asks: cheap enough
-     * to run on every layout (two booleans unless the view is missing), and it re-adds
-     * the clock instead of waiting for the next settings change to do it.
-     */
+    /** 行布局时的一次兜底：时钟已在树里但还没登记（例如宿主换了时钟类实例）。 */
     fun requestOnLayout(a: TrioAppearance = TrioConfig.appearance()) {
-        if (!a.enabled || !a.drawsBarClock() || a.barClockHidden ||
+        if (!a.enabled || a.barClockHidden || !a.drawsBarClock() ||
             StatusBarRowManager.suppressed || (a.glyph && a.hidesStatusClock())
-        ) return
-        val view = sBarClockView
-        val parent = sBarClock?.get()?.parent
-        if (view != null && view.isAttachedToWindow && parent != null && view.parent === parent) return
-        sync(a)
-    }
-
-    private fun removeBarClock() {
-        sBarClockLoop = false
-        sBarClockToken++
-        val view = sBarClockView
-        sBarClockView = null
-        if (view != null) {
-            view.post {
-                removeFromParent(view)
-                restoreClipping()
-            }
-        }
-        if (!TrioConfig.appearance().barClockHidden) {
-            sBarClock?.get()?.let { StatusBarIconManager.release(it) }
-        }
-    }
-
-    private fun ensureBarClock(native: TextView): BarClockView? {
-        val parent = native.parent as? ViewGroup ?: return null
-        val existing = sBarClockView
-        if (existing != null && existing.parent === parent) {
-            removeStrayClocks(parent, keep = existing)
-            return existing
-        }
-        if (parent.isInLayout) {
-            if (!sBarClockPending) {
-                sBarClockPending = true
-                parent.post {
-                    sBarClockPending = false
-                    sync(TrioConfig.appearance())
-                }
-            }
-            return null
-        }
-        val index = parent.indexOfChild(native)
-        if (index < 0) return null
-        if (existing != null) {
-            removeFromParent(existing)
-        }
-        removeStrayClocks(parent, keep = null)
-        val view = BarClockView(native.context)
-        val lp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
-        lp.gravity = Gravity.CENTER_VERTICAL
-        view.layoutParams = lp
-        sBarClockView = view
-        return try {
-            parent.addView(view, index, lp)
-            allowOverflow(view)
-            StatusBarIconManager.hide(native)
-            view
-        } catch (_: Throwable) {
-            sBarClockView = null
-            null
-        }
-    }
-
-    private fun removeStrayClocks(parent: ViewGroup, keep: BarClockView?) {
-        for (i in parent.childCount - 1 downTo 0) {
-            val child = parent.getChildAt(i)
-            if (child is BarClockView && child !== keep) {
-                try {
-                    parent.removeViewAt(i)
-                } catch (_: Throwable) {}
-            }
-        }
-    }
-
-    private fun removeFromParent(view: View) {
-        try {
-            (view.parent as? ViewGroup)?.removeView(view)
-        } catch (_: Throwable) {}
-    }
-
-    private fun updateBarClock(view: BarClockView, a: TrioAppearance, native: TextView) {
-        val texts = ClockTicker.barTexts(
-            a.clockDate, a.clockWeekday, a.clockDateFormat, a.clockWeekdayFormat,
-            lunar = a.clockLunar,
-        )
-        val time = texts[0]
-        val date = texts[1]
-        val weekday = texts[2]
-        val lunar = texts[3]
-        view.bindInk(native)
-        val userScale = a.clockSize / Prefs.DEF_CLOCK_SIZE.toFloat()
-        val baseSize = native.textSize * userScale
-        val density = view.resources.displayMetrics.density
-        val isDark = TrioRenderer.isDarkBackground(native.currentTextColor)
-        val wkColor = if (isDark) a.clockWeekdayColorOnDark else a.clockWeekdayColorOnLight
-        val dtColor = if (isDark) a.clockDateColorOnDark else a.clockDateColorOnLight
-        val lnColor = if (isDark) a.clockLunarColorOnDark else a.clockLunarColorOnLight
-        val wtColor = if (isDark) a.clockWeatherColorOnDark else a.clockWeatherColorOnLight
-        val wData = if (a.clockWeather) WeatherManager.data else null
-        view.apply(
-            time, date, weekday, lunar,
-            weatherCondition = wData?.condition.orEmpty(),
-            weatherTemp = wData?.tempText().orEmpty(),
-            weatherStyle = a.clockWeatherStyle,
-            clockStyle = a.clockStyle,
-            weight = a.clockWeight,
-            ink = native.currentTextColor,
-            weekdayColor = wkColor, dateColor = dtColor, lunarColor = lnColor, weatherColor = wtColor,
-            baseSize = baseSize, maxHeight = barHeight(view),
-            topOffsetX = a.clockTopOffsetX * density, bottomOffsetX = a.clockBottomOffsetX * density,
-            lunarGap = a.clockLunarGap * density, rowGap = a.clockRowGap * density,
-        )
-        view.requestLayout()
-        (view.parent as? View)?.requestLayout()
-    }
-
-    private fun startBarClockLoop(view: BarClockView) {
-        sBarClockLoop = true
-        val token = ++sBarClockToken
-        val handler = view.handler ?: Handler(Looper.getMainLooper())
-        handler.postDelayed({ stepBarClock(token) }, nextBarClockDelay())
-    }
-
-    private fun stepBarClock(token: Int) {
-        if (!sBarClockLoop || token != sBarClockToken) return
-        val view = sBarClockView
-        if (view == null || !view.isAttachedToWindow) {
-            sBarClockLoop = false
-            return
-        }
-        val a = TrioConfig.appearance()
-        val native = sBarClock?.get()
-        if (!a.enabled || StatusBarRowManager.suppressed || native == null ||
-            !native.isAttachedToWindow || (a.glyph && a.hidesStatusClock()) || !a.drawsBarClock()
         ) {
-            // `native.parent == null` is not "nothing to draw": it is the host having
-            // replaced the clock under us. Resolving again is what puts a clock back;
-            // dropping the view here was the second half of the missing-clock bug.
-            // (HonorDuo 7489aa8)
-            if (native == null || !native.isAttachedToWindow) sync(a) else removeBarClock()
             return
         }
-        try {
-            updateBarClock(view, a, native)
-        } catch (_: Throwable) {
-        } finally {
-            if (sBarClockLoop && token == sBarClockToken) {
-                val handler = view.handler ?: Handler(Looper.getMainLooper())
-                handler.postDelayed({ stepBarClock(token) }, nextBarClockDelay())
-            }
+        if (sClocks.keys.any { it.isAttachedToWindow }) return
+        val clockId = StatusBarIconManager.clockId
+        if (clockId == 0) return
+        val clock = StatusBarIconManager.contentsViewGroup?.findViewById<View>(clockId) as? TextView
+        if (clock != null) {
+            noteNativeClock(clock)
+            sync(a)
         }
     }
 
-    private fun nextBarClockDelay(): Long {
-        val now = Calendar.getInstance()
-        val a = TrioConfig.appearance()
-        if (a.clockSeconds) {
-            return maxOf(1L, 1000L - now.get(Calendar.MILLISECOND))
-        }
-        val elapsed = now.get(Calendar.SECOND) * 1000L + now.get(Calendar.MILLISECOND)
-        return maxOf(1L, 60_000L - elapsed + BAR_CLOCK_MINUTE_LAG_MS)
-    }
-
-    @SuppressLint("InternalInsetResource")
-    private fun barHeight(view: View): Int {
-        val id = view.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id != 0) view.resources.getDimensionPixelSize(id) else 0
-    }
+    private fun usesRenderer(clock: TextView, a: TrioAppearance): Boolean =
+        a.enabled && !StatusBarRowManager.suppressed && !a.barClockHidden &&
+            a.drawsBarClock() && !(a.glyph && a.hidesStatusClock()) && isBarClock(clock)
 
     private fun allowOverflow(view: View) {
-        var current: ViewParent? = view.parent
+        var parent = view.parent as? ViewGroup
         var depth = 0
-        while (current is ViewGroup && depth < BAR_CLOCK_CLIP_DEPTH) {
-            val group = current as ViewGroup
-            sBarClockClipped.add(Clipped(group, group.clipChildren, group.clipToPadding))
-            group.clipChildren = false
-            group.clipToPadding = false
-            current = group.parent
+        while (parent != null && depth < BAR_CLOCK_CLIP_DEPTH) {
+            if (!sClipped.containsKey(parent)) {
+                sClipped[parent] = booleanArrayOf(parent.clipChildren, parent.clipToPadding)
+            }
+            parent.clipChildren = false
+            parent.clipToPadding = false
+            parent = parent.parent as? ViewGroup
             depth++
         }
     }
 
-    private fun restoreClipping() {
-        for (clipped in sBarClockClipped) {
-            clipped.group.clipChildren = clipped.children
-            clipped.group.clipToPadding = clipped.padding
+    private fun restoreOverflow() {
+        for ((group, flags) in sClipped) {
+            group.clipChildren = flags[0]
+            group.clipToPadding = flags[1]
         }
-        sBarClockClipped.clear()
+        sClipped.clear()
     }
 
-    private class Clipped(val group: ViewGroup, val children: Boolean, val padding: Boolean)
+    private fun scheduleTick() {
+        sHandler.removeCallbacks(sTick)
+        if (!ScreenStateTracker.isScreenOn) return
+        val a = TrioConfig.appearance()
+        if (!a.enabled || !a.drawsBarClock()) return
+        if (sClocks.keys.none { it.isAttachedToWindow && usesRenderer(it, a) }) return
+        sHandler.postDelayed(sTick, millisToNextMinute())
+    }
 
-    private class BarClockView(context: Context) : View(context) {
+    private fun millisToNextMinute(): Long {
+        val now = Calendar.getInstance()
+        val elapsed = now.get(Calendar.SECOND) * 1000L + now.get(Calendar.MILLISECOND)
+        return max(1L, BAR_CLOCK_PERIOD_MS - elapsed + BAR_CLOCK_MINUTE_LAG_MS)
+    }
+
+    /** 日期/星期/农历，同一分钟内复用：行布局与下拉动画都可能反复来问。 */
+    private fun barTexts(a: TrioAppearance): Array<String> {
+        val bucket = System.currentTimeMillis() / BAR_CLOCK_PERIOD_MS
+        val key = (if (a.clockDate) 1 else 0) or
+            (if (a.clockWeekday) 2 else 0) or
+            (if (a.clockLunar) 4 else 0) or
+            (a.clockDateFormat shl 3) or (a.clockWeekdayFormat shl 6)
+        val cached = sTexts
+        if (cached != null && bucket == sTextsBucket && key == sTextsKey) return cached
+        val texts = ClockTicker.barTexts(
+            a.clockDate, a.clockWeekday, a.clockDateFormat, a.clockWeekdayFormat,
+            lunar = a.clockLunar,
+        )
+        sTexts = texts
+        sTextsBucket = bucket
+        sTextsKey = key
+        return texts
+    }
+
+    /**
+     * 一颗时钟的附加行：文本、颜色、尺寸与它当前的原生盒子。
+     *
+     * 时间不在这里画，也不在这里量——所有接口要么只产出附加行的尺寸，要么只
+     * 计算原生绘制需要的平移量。
+     */
+    private class BarClockRenderer {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        /** Scratch font-metrics holder: `paint.fontMetrics` allocates a new object per read. */
         private val FONT_METRICS = Paint.FontMetrics()
-
-        /** Scratch for tight text bounds; drawing runs on the main thread only. */
         private val bounds = Rect()
 
-        private var time = ""
         private var date = ""
         private var weekday = ""
         private var lunar = ""
         private var weatherCondition = ""
         private var weatherTemp = ""
         private var weatherStyle = Prefs.DEF_CLOCK_WEATHER_STYLE
-        private var clockStyle = Prefs.DEF_CLOCK_STYLE
-        private var weatherColor = 0
         private var weight = Prefs.DEF_CLOCK_WEIGHT
         private var ink = 0
         private var weekdayColor = 0
         private var dateColor = 0
         private var lunarColor = 0
+        private var weatherColor = 0
 
-        private var inkHost: WeakReference<TextView>? = null
+        private var hostTypeface: Typeface? = null
+        private var hostScaleX = 1f
+        private var hostLetterSpacing = 0f
 
+        /** 附加行字号：原生时钟字号 × 行比例 × 用户时钟字号设置。 */
         private var baseSize = 0f
-        private var maxHeight = 0
-        private var topOffsetX = 0f
-        private var bottomOffsetX = 0f
         private var lunarGap = 0f
         private var rowGap = 0f
 
-        private var timeSize = 0f
-        private var lineSize = 0f
-        private var blockWidth = 0f
-        private var blockHeight = 0f
+        private var captionSize = 0f
+        private var captionLine = 0f
+        private var captionWidth = 0f
 
-        fun bindInk(host: TextView) {
-            inkHost = WeakReference(host)
+        /** 原生时钟自己量出来的盒子，用来算额外宽度与绘制补偿。 */
+        private var nativeW = 0
+        private var nativeH = 0
+
+        var boxWidth = 0
+            private set
+        var boxHeight = 0
+            private set
+
+        /** 诊断读口。 */
+        val debugCaptionSize: Float get() = captionSize
+        val debugCaptionLine: Float get() = captionLine
+
+        private fun applyHostFace() {
+            paint.typeface = TrioRenderer.typefaceFor(weight, hostTypeface, weight == Prefs.DEF_CLOCK_WEIGHT)
+            paint.textScaleX = hostScaleX
+            paint.letterSpacing = hostLetterSpacing
         }
 
-        fun refreshInk() {
-            val host = inkHost?.get() ?: return
-            ink = host.currentTextColor
-            invalidate()
-        }
-
-        init {
-            isClickable = false
-            isFocusable = false
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-
-        override fun setTranslationX(translationX: Float) {
-            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape) {
-                super.setTranslationX(0f)
-            } else {
-                super.setTranslationX(translationX)
-            }
-        }
-
-        fun apply(
-            time: String, date: String, weekday: String, lunar: String,
-            weatherCondition: String, weatherTemp: String,
-            weatherStyle: Int, clockStyle: Int,
-            weight: Int, ink: Int,
-            weekdayColor: Int, dateColor: Int, lunarColor: Int, weatherColor: Int,
-            baseSize: Float, maxHeight: Int,
-            topOffsetX: Float, bottomOffsetX: Float,
-            lunarGap: Float, rowGap: Float,
-        ) {
-            if (this.time == time && this.date == date && this.weekday == weekday &&
-                this.lunar == lunar && this.weatherCondition == weatherCondition &&
-                this.weatherTemp == weatherTemp && this.weatherStyle == weatherStyle &&
-                this.clockStyle == clockStyle && this.weight == weight &&
-                this.ink == ink && this.weekdayColor == weekdayColor &&
+        fun refreshInk(ink: Int, weekdayColor: Int, dateColor: Int, lunarColor: Int, weatherColor: Int) {
+            if (this.ink == ink && this.weekdayColor == weekdayColor &&
                 this.dateColor == dateColor && this.lunarColor == lunarColor &&
-                this.weatherColor == weatherColor &&
-                this.baseSize == baseSize && this.maxHeight == maxHeight &&
-                this.topOffsetX == topOffsetX && this.bottomOffsetX == bottomOffsetX &&
-                this.lunarGap == lunarGap && this.rowGap == rowGap
+                this.weatherColor == weatherColor
             ) {
                 return
             }
-            this.time = time
+            this.ink = ink
+            this.weekdayColor = weekdayColor
+            this.dateColor = dateColor
+            this.lunarColor = lunarColor
+            this.weatherColor = weatherColor
+        }
+
+        fun apply(a: TrioAppearance, native: TextView): Boolean {
+            val texts = barTexts(a)
+            val ink = native.currentTextColor
+            val isDark = TrioRenderer.isDarkBackground(ink)
+            val density = native.resources.displayMetrics.density
+            val wData = if (a.clockWeather) WeatherManager.data else null
+            val userScale = a.clockSize / Prefs.DEF_CLOCK_SIZE.toFloat()
+            // 过渡期宿主可能短暂把 textSize 归零；这时保留上一次的字号，
+            // 否则附加行会跟着消失一帧。
+            val baseSize = if (native.textSize > 0f) {
+                native.textSize * ClockTicker.BAR_DATE_SCALE * userScale
+            } else {
+                this.baseSize
+            }
+            val date = texts[1]
+            val weekday = texts[2]
+            val lunar = texts[3]
+            val condition = wData?.condition.orEmpty()
+            val temp = wData?.tempText().orEmpty()
+            val style = a.clockWeatherStyle
+            val weight = a.clockWeight
+            val weekdayColor = if (isDark) a.clockWeekdayColorOnDark else a.clockWeekdayColorOnLight
+            val dateColor = if (isDark) a.clockDateColorOnDark else a.clockDateColorOnLight
+            val lunarColor = if (isDark) a.clockLunarColorOnDark else a.clockLunarColorOnLight
+            val weatherColor = if (isDark) a.clockWeatherColorOnDark else a.clockWeatherColorOnLight
+            val face = native.typeface
+            val scaleX = native.textScaleX
+            val spacing = native.letterSpacing
+            val lunarGap = a.clockLunarGap * density
+            val rowGap = a.clockRowGap * density
+            if (this.baseSize == baseSize && this.date == date && this.weekday == weekday &&
+                this.lunar == lunar && this.weatherCondition == condition &&
+                this.weatherTemp == temp && this.weatherStyle == style &&
+                this.weight == weight && this.ink == ink &&
+                this.weekdayColor == weekdayColor && this.dateColor == dateColor &&
+                this.lunarColor == lunarColor && this.weatherColor == weatherColor &&
+                this.hostTypeface === face && this.hostScaleX == scaleX &&
+                this.hostLetterSpacing == spacing && this.lunarGap == lunarGap &&
+                this.rowGap == rowGap
+            ) {
+                return false
+            }
+            this.baseSize = baseSize
             this.date = date
             this.weekday = weekday
             this.lunar = lunar
-            this.weatherCondition = weatherCondition
-            this.weatherTemp = weatherTemp
-            this.weatherStyle = weatherStyle
-            this.clockStyle = clockStyle
+            this.weatherCondition = condition
+            this.weatherTemp = temp
+            this.weatherStyle = style
             this.weight = weight
             this.ink = ink
             this.weekdayColor = weekdayColor
             this.dateColor = dateColor
             this.lunarColor = lunarColor
             this.weatherColor = weatherColor
-            this.baseSize = baseSize
-            this.maxHeight = maxHeight
-            this.topOffsetX = topOffsetX
-            this.bottomOffsetX = bottomOffsetX
+            this.hostTypeface = face
+            this.hostScaleX = scaleX
+            this.hostLetterSpacing = spacing
             this.lunarGap = lunarGap
             this.rowGap = rowGap
-            val targetW = if (width > 0) width else (resources.displayMetrics.widthPixels * BAR_CLOCK_WIDTH_SHARE).toInt()
-            solve(targetW)
-            requestLayout()
-            (parent as? View)?.requestLayout()
-            invalidate()
+            return true
         }
 
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val availW = MeasureSpec.getSize(widthMeasureSpec)
-            solve(availW)
-            val wantedW = ceil(blockWidth).toInt() + paddingLeft + paddingRight
-            val wantedH = ceil(blockHeight).toInt() + paddingTop + paddingBottom
-            val width = if (availW > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-                minOf(max(1, wantedW), availW)
-            } else {
-                max(1, wantedW)
+        /**
+         * 只算宽度；高度就是原生时钟的高度，一律不向父容器多要。
+         *
+         * 附加行画在时间上方那条既有空白里（见 [drawCaption]），所以过渡期父容器
+         * 用 EXACTLY 把高度夹到状态栏高度时，附加行不会因为「没申请到额外高度」
+         * 而消失——它的存在与高度 spec 完全无关。
+         */
+        fun measure(native: TextView, availableWidth: Int) {
+            nativeW = native.measuredWidth
+            nativeH = native.measuredHeight
+            val padH = native.paddingLeft + native.paddingRight
+            captionSize = baseSize
+            captionLine = lineHeight(captionSize)
+            captionWidth = measureRow(captionSize)
+            val cap = if (availableWidth > 0) availableWidth else 0
+            val budget = if (cap > 0) (cap - padH).coerceAtLeast(0) else 0
+            if (budget > 0 && captionWidth > budget) {
+                captionSize *= budget / captionWidth
+                captionLine = lineHeight(captionSize)
+                captionWidth = measureRow(captionSize)
             }
-            setMeasuredDimension(width, max(1, wantedH))
+            val wanted = max(nativeW, ceil(captionWidth).toInt() + padH)
+            // 时间自己的宽度是下限：空间再紧也只缩附加行，绝不把时间压窄。
+            boxWidth = if (cap > 0) max(nativeW, min(wanted, cap)) else wanted
+            boxHeight = nativeH
+            fitCaptionIntoBox(native)
+        }
+
+        /**
+         * 附加行画在时间上方；盒子不增高，所以只用「时间上方本来就有的空白」。
+         *
+         * 这段空白装不下时按比例缩附加行（不低于原字号的 3/4，避免缩成看不清的
+         * 小字）；再装不下就保持原字号，画布上方溢出——溢出是稳定的，与父容器
+         * 给的 heightMeasureSpec 无关，不会出现「过渡期没有、稳态才有」。
+         */
+        private fun fitCaptionIntoBox(native: TextView) {
+            if (captionLine <= 0f) return
+            val padT = native.compoundPaddingTop
+            val padB = native.compoundPaddingBottom
+            val lineH = lineHeightOf(native)
+            val timeTop = padT + vOffset(nativeH - padT - padB, lineH, native.gravity)
+            val room = timeTop - rowGap
+            if (room <= 0f || captionLine <= room) return
+            val fitted = captionSize * (room / captionLine)
+            if (fitted < captionSize * 0.75f) return
+            captionSize = fitted
+            captionLine = lineHeight(captionSize)
+            captionWidth = measureRow(captionSize)
+        }
+
+        /**
+         * 原生时间画布的水平补偿。
+         *
+         * 盒子加宽后 `TextView` 会按自己的 gravity 重新对齐文字；这里把它平移回
+         * 单行状态下的位置。行是顺序布局，前缘不动，所以只需要抵消视图内的对齐差。
+         */
+        fun drawDx(native: TextView): Float {
+            val gravity = native.gravity
+            val padH = native.compoundPaddingLeft + native.compoundPaddingRight
+            val lineW = lineWidth(native)
+            val oldX = hOffset(nativeW - padH, lineW, gravity)
+            val newX = hOffset(native.width - padH, lineW, gravity)
+            return (oldX - newX).toFloat()
+        }
+
+        private fun lineWidth(native: TextView): Float {
+            val layout = native.layout
+            val text = native.text?.toString().orEmpty()
+            return try {
+                if (layout != null) layout.getLineWidth(0) else native.paint.measureText(text)
+            } catch (_: Throwable) {
+                native.paint.measureText(text)
+            }
+        }
+
+        private fun lineHeightOf(native: TextView): Int {
+            val layout = native.layout
+            if (layout != null) return layout.height
+            native.paint.getFontMetrics(FONT_METRICS)
+            return ceil((FONT_METRICS.descent - FONT_METRICS.ascent).toDouble()).toInt()
+        }
+
+        private fun hOffset(contentW: Int, lineW: Float, gravity: Int): Float = when (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) {
+            Gravity.CENTER_HORIZONTAL -> max(0f, (contentW - lineW) / 2f)
+            Gravity.END, Gravity.RIGHT -> max(0f, contentW - lineW)
+            else -> 0f
+        }
+
+        private fun vOffset(contentH: Int, lineH: Int, gravity: Int): Int = when (gravity and Gravity.VERTICAL_GRAVITY_MASK) {
+            Gravity.CENTER_VERTICAL -> max(0, (contentH - lineH) / 2)
+            Gravity.BOTTOM -> max(0, contentH - lineH)
+            else -> 0
         }
 
         /** True for the styles that draw the module's own vector icon. */
@@ -557,7 +680,6 @@ internal object BarClockManager {
         private fun symbolWeather(): Boolean =
             weatherStyle == Prefs.WEATHER_STYLE_SYMBOL || weatherStyle == Prefs.WEATHER_STYLE_SYMBOL_TEXT
 
-        /** The weather caption as drawn: the style decides whether the condition is in it. */
         private fun weatherLabel(): String {
             if (weatherTemp.isEmpty()) return ""
             if (weatherStyle == Prefs.WEATHER_STYLE_ICON || weatherStyle == Prefs.WEATHER_STYLE_SYMBOL) {
@@ -578,334 +700,126 @@ internal object BarClockManager {
             return iconW + paint.measureText(txt)
         }
 
-        private fun solve(availW: Int) {
-            if (time.isEmpty() || baseSize <= 0f) {
-                timeSize = 0f
-                lineSize = 0f
-                blockWidth = 0f
-                blockHeight = 0f
-                return
-            }
-            paint.typeface = TrioRenderer.typefaceFor(weight)
-            var scale = 1f
-            val isBalanced = clockStyle == Prefs.CLOCK_STYLE_BALANCED
-            val topFactor = if (isBalanced) ClockTicker.BAR_DATE_SCALE else 1f
-            val bottomFactor = if (isBalanced) 1f else ClockTicker.BAR_DATE_SCALE
-            // A row that exists is measured and drawn; one whose every piece is switched
-            // off takes no space at all, so the surviving row grows into what it freed.
-            val hasTopRow = if (isBalanced) {
-                date.isNotEmpty() || weekday.isNotEmpty() || weatherTemp.isNotEmpty()
-            } else {
-                true
-            }
-            val hasBottomRow = if (isBalanced) {
-                true
-            } else {
-                date.isNotEmpty() || lunar.isNotEmpty() || weekday.isNotEmpty()
-            }
-
-            var needed = 0f
-            if (hasTopRow) needed += lineHeight(baseSize * topFactor)
-            if (hasBottomRow) {
-                needed += lineHeight(baseSize * bottomFactor) + (if (hasTopRow) rowGap else 0f)
-            }
-            val room = maxHeight.toFloat()
-            // 状态栏高度还没测出的那一帧（横屏下拉时常见），room 为 0。
-            // 此时若按 room/needed 缩放，timeSize 会被压成 0，时钟缩成看不见的一点。
-            // 只有高度已知且内容确实放不下时才缩放。
-            if (room > 0f && needed > 0f && needed > room) {
-                scale = room / needed
-            }
-            val budget = if (availW > 0) {
-                availW.toFloat()
-            } else {
-                resources.displayMetrics.widthPixels * BAR_CLOCK_WIDTH_SHARE
-            }
-            timeSize = baseSize * scale
-            lineSize = timeSize * ClockTicker.BAR_DATE_SCALE
-
-
-            val step = gap(lineSize)
-            val wordStep = wordGap(lineSize)
-            var widest = 0f
-            if (isBalanced) {
-                if (hasTopRow) {
-                    paint.textSize = lineSize
-                    val dtW = if (date.isEmpty()) 0f else paint.measureText(date)
-                    val wkW = if (weekday.isEmpty()) 0f else paint.measureText(weekday)
-                    val wtW = weatherWidth(lineSize)
-                    widest = max(widest, rowWidth(floatArrayOf(dtW, wkW, wtW), wordStep))
-                }
-                if (hasBottomRow) {
-                    paint.textSize = lineSize
-                    val lnW = if (lunar.isEmpty()) 0f else paint.measureText(lunar)
-                    paint.textSize = timeSize
-                    val tmW = paint.measureText(widestSample(time))
-                    widest = max(widest, rowWidth(floatArrayOf(lnW, tmW), step))
-                }
-            } else {
-                if (hasTopRow) {
-                    paint.textSize = timeSize
-                    val tmW = paint.measureText(widestSample(time))
-                    paint.textSize = lineSize
-                    val wtW = weatherWidth(lineSize)
-                    widest = max(widest, rowWidth(floatArrayOf(tmW, wtW), step))
-                }
-                if (hasBottomRow) {
-                    paint.textSize = lineSize
-                    val dtW = if (date.isEmpty()) 0f else paint.measureText(date)
-                    val lnW = if (lunar.isEmpty()) 0f else paint.measureText(lunar)
-                    val wkW = if (weekday.isEmpty()) 0f else paint.measureText(weekday)
-                    val dateLunarGap = max(lunarGap, wordStep)
-                    var botW = dtW
-                    if (lnW > 0f) {
-                        if (botW > 0f) botW += dateLunarGap
-                        botW += lnW
-                    }
-                    if (wkW > 0f) {
-                        if (botW > 0f) botW += wordStep
-                        botW += wkW
-                    }
-                    widest = max(widest, botW)
-                }
-            }
-            if (budget > 0 && widest > budget) {
-                val s2 = budget / widest
-                timeSize *= s2
-                lineSize *= s2
-                widest = budget
-            }
-            blockWidth = widest
-            blockHeight = (if (hasTopRow) lineHeight(timeSize * topFactor) else 0f) +
-                (if (hasBottomRow) {
-                    lineHeight(timeSize * bottomFactor) + (if (hasTopRow) rowGap else 0f)
-                } else {
-                    0f
-                })
-        }
-
-        /**
-         * One row's ink width: the measured parts plus one gap between each adjacent
-         * pair, so an empty part costs nothing instead of leaving a stray gap.
-         */
-        private fun rowWidth(parts: FloatArray, step: Float): Float {
-            var sum = 0f
+        private fun measureRow(sz: Float): Float {
+            if (sz <= 0f) return 0f
+            applyHostFace()
+            paint.textSize = sz
+            val step = wordGap(sz)
+            val dateLunarGap = max(lunarGap, step)
+            var width = 0f
             var drawn = 0
-            for (w in parts) {
-                if (w <= 0f) continue
-                if (drawn > 0) sum += step
-                sum += w
+            fun add(w: Float, gap: Float) {
+                if (w <= 0f) return
+                if (drawn > 0) width += gap
+                width += w
                 drawn++
             }
-            return sum
-        }
-
-        private fun widestSample(text: String): String {
-            if (text.isEmpty()) return text
-            val sb = StringBuilder(text.length)
-            for (ch in text) sb.append(if (ch.isDigit()) '8' else ch)
-            return sb.toString()
+            add(if (date.isEmpty()) 0f else paint.measureText(date), dateLunarGap)
+            add(if (lunar.isEmpty()) 0f else paint.measureText(lunar), dateLunarGap)
+            add(if (weekday.isEmpty()) 0f else paint.measureText(weekday), step)
+            add(weatherWidth(sz), step)
+            return width
         }
 
         private fun lineHeight(size: Float): Float {
             if (size <= 0f) return 0f
+            applyHostFace()
             paint.textSize = size
             paint.getFontMetrics(FONT_METRICS)
             return (FONT_METRICS.descent - FONT_METRICS.ascent) * BAR_CLOCK_LINE_SPACING
         }
 
-        /** Fills [FONT_METRICS] and returns the ascent — avoids `paint.fontMetrics` allocating per call. */
-        private fun fontAscent(): Float {
-            paint.getFontMetrics(FONT_METRICS)
-            return FONT_METRICS.ascent
-        }
-
-        private fun gap(size: Float): Float = size * BAR_CLOCK_GAP
-
         private fun wordGap(size: Float): Float = size * BAR_CLOCK_WORD_GAP
 
-        override fun onDraw(canvas: Canvas) {
-            if (time.isEmpty() || timeSize <= 0f) return
-            paint.typeface = TrioRenderer.typefaceFor(weight)
-            val currentInk = inkHost?.get()?.currentTextColor ?: ink
+        /**
+         * 把附加行画在时间上方。
+         *
+         * 位置由时间本帧的实际落点反推：先算出宿主画完时间后那一行的顶端，再往上
+         * 留出 rowGap 与附加行自身高度。不改变时间的绘制，也不依赖盒子高度。
+         */
+        fun drawCaption(canvas: Canvas, native: TextView) {
+            if (captionSize <= 0f || captionWidth <= 0f) return
+            applyHostFace()
+            paint.textSize = captionSize
+            paint.textAlign = Paint.Align.LEFT
+            val currentInk = ink
             val wkDrawColor = if (weekdayColor != 0) weekdayColor else currentInk
             val dtDrawColor = if (dateColor != 0) dateColor else currentInk
             val lnDrawColor = if (lunarColor != 0) lunarColor else currentInk
             val wtDrawColor = if (weatherColor != 0) weatherColor else currentInk
 
-            fun drawWeatherAt(startX: Float, yBaseline: Float, sz: Float): Float {
-                val txt = weatherLabel()
-                if (txt.isEmpty()) return startX
-                var x = startX
-                paint.textSize = sz
-                // Centre on a digit's box, not on the whole caption's: the "°" reaches
-                // higher than the numerals, and centring the mixed string pushed the
-                // numerals (and this icon) below the time's digits.
-                paint.getTextBounds("0", 0, 1, bounds)
-                val inkCentre = yBaseline + (bounds.top + bounds.bottom) * 0.5f
-                when {
-                    vectorWeather() -> {
-                        val iconSz = sz * TrioGeometry.WEATHER_ICON_SCALE
-                        WeatherIconDrawer.drawWeatherIcon(
-                            canvas, WeatherIconDrawer.parseWeatherType(weatherCondition),
-                            x, inkCentre - iconSz * 0.5f, iconSz, wtDrawColor,
-                        )
-                        x += iconSz + sz * 0.25f
-                    }
-                    symbolWeather() -> {
-                        // A glyph sits on the text baseline, so it needs no centring of
-                        // its own: the font's own metrics place it beside the numbers.
-                        val glyph = WeatherIconDrawer.glyphFor(weatherCondition)
-                        paint.color = wtDrawColor
-                        canvas.drawText(glyph, x, yBaseline, paint)
-                        x += paint.measureText(glyph) + sz * 0.25f
-                    }
+            val gravity = native.gravity
+            val padV = native.compoundPaddingTop + native.compoundPaddingBottom
+            val padH = native.compoundPaddingLeft + native.compoundPaddingRight
+            val lineH = lineHeightOf(native)
+            val timeTop = native.compoundPaddingTop +
+                vOffset(native.height - padV, lineH, gravity)
+            val gap = rowGap
+            val captionTop = timeTop - gap - captionLine
+            paint.getFontMetrics(FONT_METRICS)
+            val baseline = captionTop + (captionLine - (FONT_METRICS.descent - FONT_METRICS.ascent)) / 2f -
+                FONT_METRICS.ascent
+
+            val step = wordGap(captionSize)
+            val dateLunarGap = max(lunarGap, step)
+            val dtW = if (date.isEmpty()) 0f else paint.measureText(date)
+            val lnW = if (lunar.isEmpty()) 0f else paint.measureText(lunar)
+            val wkW = if (weekday.isEmpty()) 0f else paint.measureText(weekday)
+            val wtW = weatherWidth(captionSize)
+            var rowW = 0f
+            var pieces = 0
+            if (dtW > 0f) { rowW += dtW; pieces++ }
+            if (lnW > 0f) { if (pieces > 0) rowW += dateLunarGap; rowW += lnW; pieces++ }
+            if (wkW > 0f) { if (pieces > 0) rowW += step; rowW += wkW; pieces++ }
+            if (wtW > 0f) { if (pieces > 0) rowW += step; rowW += wtW; pieces++ }
+            if (pieces == 0) return
+
+            val innerW = (native.width - padH).toFloat()
+            var x = native.compoundPaddingLeft + (innerW - rowW) / 2f
+
+            if (dtW > 0f) {
+                paint.color = dtDrawColor
+                canvas.drawText(date, x, baseline, paint)
+                x += dtW + dateLunarGap
+            }
+            if (lnW > 0f) {
+                paint.color = lnDrawColor
+                canvas.drawText(lunar, x, baseline, paint)
+                x += lnW + step
+            }
+            if (wkW > 0f) {
+                paint.color = wkDrawColor
+                canvas.drawText(weekday, x, baseline, paint)
+                x += wkW + step
+            }
+            drawWeatherAt(canvas, x, baseline, wtDrawColor)
+        }
+
+        private fun drawWeatherAt(canvas: Canvas, startX: Float, yBaseline: Float, color: Int) {
+            val txt = weatherLabel()
+            if (txt.isEmpty()) return
+            var x = startX
+            paint.textSize = captionSize
+            paint.getTextBounds("0", 0, 1, bounds)
+            val inkCentre = yBaseline + (bounds.top + bounds.bottom) * 0.5f
+            when {
+                vectorWeather() -> {
+                    val iconSz = captionSize * TrioGeometry.WEATHER_ICON_SCALE
+                    WeatherIconDrawer.drawWeatherIcon(
+                        canvas, WeatherIconDrawer.parseWeatherType(weatherCondition),
+                        x, inkCentre - iconSz * 0.5f, iconSz, color,
+                    )
+                    x += iconSz + captionSize * 0.25f
                 }
-                paint.color = wtDrawColor
-                canvas.drawText(txt, x, yBaseline, paint)
-                return x + paint.measureText(txt)
-            }
-
-            val isBalanced = clockStyle == Prefs.CLOCK_STYLE_BALANCED
-            val topFactor = if (isBalanced) ClockTicker.BAR_DATE_SCALE else 1f
-            val bottomFactor = if (isBalanced) 1f else ClockTicker.BAR_DATE_SCALE
-            val hasTopRow = if (isBalanced) {
-                date.isNotEmpty() || weekday.isNotEmpty() || weatherTemp.isNotEmpty()
-            } else {
-                true
-            }
-            val hasBottomRow = if (isBalanced) {
-                true
-            } else {
-                date.isNotEmpty() || lunar.isNotEmpty() || weekday.isNotEmpty()
-            }
-
-            val topSize = timeSize * topFactor
-            val bottomSize = timeSize * bottomFactor
-            val topInk = if (hasTopRow) lineHeight(topSize) else 0f
-            val bottomInk = if (hasBottomRow) lineHeight(bottomSize) else 0f
-            val rowGapPx = if (hasTopRow && hasBottomRow) rowGap else 0f
-            val totalH = topInk + bottomInk + rowGapPx
-            val innerLeft = paddingLeft.toFloat()
-            val innerW = (width - paddingLeft - paddingRight).toFloat()
-            val step = gap(lineSize)
-            val wordStep = wordGap(lineSize)
-
-            // Each row is centred in the box on its own, so a row that lost a piece
-            // stays centred instead of hanging off the left; the two offsets nudge a
-            // row away from that centred position rather than setting its origin.
-            var rowTop = (paddingTop + height - paddingBottom) / 2f - totalH / 2f
-            paint.textAlign = Paint.Align.LEFT
-
-            if (hasTopRow) {
-                if (isBalanced) {
-                    paint.textSize = topSize
-                    val dtW = if (date.isEmpty()) 0f else paint.measureText(date)
-                    val wkW = if (weekday.isEmpty()) 0f else paint.measureText(weekday)
-                    val wtW = weatherWidth(topSize)
-                    var x = innerLeft + (innerW - rowWidth(floatArrayOf(dtW, wkW, wtW), wordStep)) / 2f + topOffsetX
-                    val baseline = rowTop - fontAscent()
-                    if (date.isNotEmpty()) {
-                        paint.color = dtDrawColor
-                        canvas.drawText(date, x, baseline, paint)
-                        x += paint.measureText(date) + wordStep
-                    }
-                    if (weekday.isNotEmpty()) {
-                        paint.color = wkDrawColor
-                        canvas.drawText(weekday, x, baseline, paint)
-                        x += paint.measureText(weekday) + wordStep
-                    }
-                    drawWeatherAt(x, baseline, topSize)
-                } else {
-                    paint.textSize = timeSize
-                    val tmW = paint.measureText(time)
-                    paint.textSize = lineSize
-                    val wtW = weatherWidth(lineSize)
-                    var x = innerLeft + (innerW - rowWidth(floatArrayOf(tmW, wtW), step)) / 2f + topOffsetX
-                    val baseline = rowTop - fontAscent()
-                    // Centre the caption on the digits' ink, not on the font box: the
-                    // box reserves descender space the digits never use, so centring on
-                    // it left the caption sitting low under the time.
-                    paint.textSize = timeSize
-                    paint.getTextBounds("0", 0, 1, bounds)
-                    val timeInkCentre = baseline + (bounds.top + bounds.bottom) * 0.5f
-                    val label = weatherLabel()
-                    var captionBaseline = baseline
-                    if (label.isNotEmpty()) {
-                        paint.textSize = lineSize
-                        paint.getTextBounds("0", 0, 1, bounds)
-                        captionBaseline = timeInkCentre - (bounds.top + bounds.bottom) * 0.5f
-                    }
-                    paint.textSize = timeSize
-                    paint.color = currentInk
-                    canvas.drawText(time, x, baseline, paint)
-                    x += paint.measureText(time) + step
-                    drawWeatherAt(x, captionBaseline, lineSize)
-                }
-                rowTop += topInk + rowGapPx
-            }
-
-            if (hasBottomRow) {
-                if (isBalanced) {
-                    // Measure each piece at the size it is drawn at: the lunar is a
-                    // lineSize caption beside a timeSize clock, and measuring it at the
-                    // clock's size over-booked width and pushed the whole row left.
-                    paint.textSize = lineSize
-                    val lnW = if (lunar.isEmpty()) 0f else paint.measureText(lunar)
-                    paint.textSize = timeSize
-                    val tmW = paint.measureText(time)
-                    var x = innerLeft + (innerW - rowWidth(floatArrayOf(lnW, tmW), step)) / 2f + bottomOffsetX
-                    val timeBaseline = rowTop - fontAscent()
-                    if (lunar.isNotEmpty()) {
-                        // Centre on each string's own ink: CJK glyphs reach below the
-                        // baseline further than digits, so a digit-box centre left the
-                        // lunar visibly lower than the time beside it.
-                        paint.textSize = timeSize
-                        paint.getTextBounds(time, 0, time.length, bounds)
-                        val timeCentre = timeBaseline + (bounds.top + bounds.bottom) * 0.5f
-                        paint.textSize = lineSize
-                        paint.getTextBounds(lunar, 0, lunar.length, bounds)
-                        val lunarBaseline = timeCentre - (bounds.top + bounds.bottom) * 0.5f
-                        paint.color = lnDrawColor
-                        canvas.drawText(lunar, x, lunarBaseline, paint)
-                        x += paint.measureText(lunar) + step
-                    }
-                    paint.textSize = timeSize
-                    paint.color = currentInk
-                    canvas.drawText(time, x, timeBaseline, paint)
-                } else {
-                    paint.textSize = bottomSize
-                    val dtW = if (date.isEmpty()) 0f else paint.measureText(date)
-                    val lnW = if (lunar.isEmpty()) 0f else paint.measureText(lunar)
-                    val wkW = if (weekday.isEmpty()) 0f else paint.measureText(weekday)
-                    val dateLunarGap = max(lunarGap, wordStep)
-                    var rowW = dtW
-                    if (lnW > 0f) {
-                        if (rowW > 0f) rowW += dateLunarGap
-                        rowW += lnW
-                    }
-                    if (wkW > 0f) {
-                        if (rowW > 0f) rowW += wordStep
-                        rowW += wkW
-                    }
-                    var x = innerLeft + (innerW - rowW) / 2f + bottomOffsetX
-                    val baseline = rowTop - fontAscent()
-                    if (date.isNotEmpty()) {
-                        paint.color = dtDrawColor
-                        canvas.drawText(date, x, baseline, paint)
-                        x += paint.measureText(date) + (if (lunar.isNotEmpty()) dateLunarGap else wordStep)
-                    }
-                    if (lunar.isNotEmpty()) {
-                        paint.color = lnDrawColor
-                        canvas.drawText(lunar, x, baseline, paint)
-                        x += paint.measureText(lunar) + wordStep
-                    }
-                    if (weekday.isNotEmpty()) {
-                        paint.color = wkDrawColor
-                        canvas.drawText(weekday, x, baseline, paint)
-                    }
+                symbolWeather() -> {
+                    val glyph = WeatherIconDrawer.glyphFor(weatherCondition)
+                    paint.color = color
+                    canvas.drawText(glyph, x, yBaseline, paint)
+                    x += paint.measureText(glyph) + captionSize * 0.25f
                 }
             }
+            paint.color = color
+            canvas.drawText(txt, x, yBaseline, paint)
         }
     }
 }

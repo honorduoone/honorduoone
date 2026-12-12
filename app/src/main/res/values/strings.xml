@@ -28,7 +28,7 @@
     <string name="card_readouts_title">硬件读数</string>
     <string name="card_readouts_summary">充电功率、运行功率、电池温度、电池高温阈值、高温颜色与屏幕帧率</string>
     <string name="card_clock_title">时钟日期</string>
-    <string name="card_clock_summary">时钟秒数、4种日期格式、农历、星期格式与时间偏移微调</string>
+    <string name="card_clock_summary">4种日期格式、农历、星期格式与时间偏移微调</string>
 
     <string name="drawing_quick_edit_title">快捷编辑</string>
     <string name="drawing_order_title">环内排序</string>
@@ -356,8 +356,6 @@
     <string name="clock_size_title">整体字号</string>
     <string name="clock_size_summary">默认 36，可调 16–44。</string>
 
-    <string name="clock_seconds_title">显示秒</string>
-    <string name="clock_seconds_summary">在时间后追加秒数；开启后按时钟每秒刷新。</string>
     <string name="clock_date_title">显示日期</string>
     <string name="clock_date_summary">叠加在系统时钟上方；时间放进环内或胶囊后不显示。</string>
     <string name="clock_date_format_title">日期格式</string>

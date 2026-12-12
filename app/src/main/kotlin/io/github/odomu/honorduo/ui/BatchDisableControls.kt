@@ -89,7 +89,6 @@ internal val featureToggles: List<FeatureToggle> = listOf(
         { s -> s.ringZones.any { it.contains(Prefs.PART_CLOCK) } },
         { r -> r.setRingPartPosition(TrioZones.Part.CLOCK, 0) },
     ),
-    FeatureToggle(R.string.clock_seconds_title, { it.clockSeconds }, { r -> r.setClockSeconds(false) }),
     FeatureToggle(R.string.clock_date_title, { it.clockDate }, { r -> r.setClockDate(false) }),
     FeatureToggle(R.string.clock_weekday_title, { it.clockWeekday }, { r -> r.setClockWeekday(false) }),
     FeatureToggle(R.string.clock_lunar_title, { it.clockLunar }, { r -> r.setClockLunar(false) }),

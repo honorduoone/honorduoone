@@ -28,7 +28,7 @@
     <string name="card_readouts_title">Readouts &amp; Performance</string>
     <string name="card_readouts_summary">Charging/running power, battery temperature, high temp threshold &amp; colors</string>
     <string name="card_clock_title">Clock &amp; Date</string>
-    <string name="card_clock_summary">Seconds, 4 date formats, lunar calendar, weekday format and offset</string>
+    <string name="card_clock_summary">4 date formats, lunar calendar, weekday format and offset</string>
     <string name="section_appearance">Appearance</string>
     <string name="card_appearance_summary">Overall icon scale, capsule padding, length and position nudges</string>
 
@@ -308,8 +308,6 @@
     <string name="clock_size_title">Overall clock size</string>
     <string name="clock_size_summary">The default is 36 and the slider covers 16–44.</string>
 
-    <string name="clock_seconds_title">Show seconds</string>
-    <string name="clock_seconds_summary">Append seconds to the time; the clock then refreshes every second.</string>
     <string name="clock_date_title">Show date</string>
     <string name="clock_date_summary">Stacked above the system clock; not shown once the time is placed in the glyph.</string>
     <string name="clock_date_format_title">Date format</string>

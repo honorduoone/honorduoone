@@ -12,7 +12,6 @@ import io.github.odomu.honorduo.model.Prefs
 import io.github.odomu.honorduo.model.TrioAppearance
 import io.github.odomu.honorduo.model.TrioConfig
 import io.github.odomu.honorduo.model.TrioState
-import io.github.odomu.honorduo.render.TrioRenderer
 import java.lang.ref.WeakReference
 import java.util.ArrayList
 
@@ -293,26 +292,21 @@ internal object SystemBarHook {
     }
 
     /**
-     * Hooks `HwStatusBarClock` window attachment to extract system typeface and hand over clock view.
+     * 接管 `HwStatusBarClock` 自己的 measure/draw，并沿用它的系统字面。
+     *
+     * 时钟 View 不再被替换：本模块只在它的 `onMeasure`/`onDraw` 里就地绘制日期、
+     * 星期、农历与天气，时间串仍取宿主自己的文本（HonorDuo 798782b 路线）。
      */
     private fun hookClockFace(module: XposedModule, cl: ClassLoader): Int {
-        val clock = Refl.cls("com.android.systemui.time.HwStatusBarClock", cl) ?: return 0
-        return TrioHooks.hook(
-            module, Refl.method(clock, "onAttachedToWindow"), "honorduo-clock-face",
-        ) { chain ->
-            val result = chain.proceed()
-            val self = chain.thisObject
-            if (self is TextView) {
-                if (self.typeface != null) {
-                    TrioRenderer.adoptSystemTypeface(self.typeface)
-                    TrioHooks.invalidateHosts()
-                }
-                BarClockManager.noteNativeClock(self)
-                BarClockManager.dropNow()
-                BarClockManager.sync(TrioConfig.appearance())
-            }
-            result
-        }
+        val candidates = arrayOf(
+            "com.android.systemui.time.HwStatusBarClock",
+            "com.android.systemui.time.HnStatusBarClock",
+            "com.android.systemui.statusbar.phone.HnStatusBarClock",
+            "com.android.systemui.statusbar.views.HwStatusBarClock",
+            "com.android.systemui.statusbar.policy.Clock",
+        )
+        val clock = candidates.firstNotNullOfOrNull { Refl.cls(it, cl) } ?: return 0
+        return BarClockManager.install(module, clock)
     }
 
     /**

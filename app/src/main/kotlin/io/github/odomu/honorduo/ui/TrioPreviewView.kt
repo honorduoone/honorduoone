@@ -96,7 +96,7 @@ class TrioPreviewView @JvmOverloads constructor(
     fun setSettings(value: TrioSettings?) {
         settings = value ?: TrioSettings.defaults()
         TrioState.sClockText = "00:01"
-        TrioState.sClockBarText = if (settings.clockSeconds) "00:01:01" else "00:01"
+        TrioState.sClockBarText = "00:01"
         val today = java.util.Calendar.getInstance().time
         TrioState.sClockDate = ClockTicker.formatDate(today, settings.clockDateFormat)
         TrioState.sClockWeekday = ClockTicker.formatWeekday(today, settings.clockWeekdayFormat)
