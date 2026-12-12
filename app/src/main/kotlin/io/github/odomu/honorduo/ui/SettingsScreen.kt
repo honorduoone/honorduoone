@@ -857,7 +857,11 @@ fun SettingsScreen(repository: SettingsRepository) {
                     changelogRestarting = true
                     restarter.restart()
                 },
-                onLater = { showChangelog = false },
+                onDismiss = {
+                    // 「不再提示」= 记为已读：同一版本不再弹；写盘在 ChangelogGate 里同步完成。
+                    ChangelogGate.acknowledge(changelogContext.applicationContext)
+                    showChangelog = false
+                },
             )
         }
     }

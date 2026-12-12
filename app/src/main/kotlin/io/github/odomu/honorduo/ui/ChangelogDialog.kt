@@ -39,7 +39,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 更新日志弹窗的触发状态。
  *
  * 只记「已处理过的 versionCode」：首次安装写入当前版本且不弹窗；之后版本变化即弹。
- * 「稍后」不写标记，下次启动继续弹；「重启作用域」成功后由调用方写标记，本版本不再弹。
+ * 关闭弹窗（「不再提示」或返回/点外部）就写标记，同一版本不再弹；「重启作用域」
+ * 成功后由调用方写标记。写盘用 commit 而不是 apply，保证随后被杀进程也不会丢。
  * 用独立的偏好文件，避免这些只属于设置 App 的计数被 [SettingsRepository] 同步给 SystemUI。
  */
 internal object ChangelogGate {
@@ -56,7 +57,7 @@ internal object ChangelogGate {
             // 功能的版本）则视为升级，弹出更新日志。不能用 versionCode 区分，
             // 改看安装时间与更新时间是否相同。
             if (isFreshInstall(context)) {
-                prefs.edit().putInt(KEY_HANDLED_VERSION, current).apply()
+                prefs.edit().putInt(KEY_HANDLED_VERSION, current).commit()
                 return false
             }
             return true
@@ -89,12 +90,17 @@ internal object ChangelogGate {
         return prefs.getInt(KEY_HANDLED_VERSION, current) != current
     }
 
-    /** 记为已处理：重启作用域成功后调用，本版本不再弹窗。 */
+    /**
+     * 记为已处理：关闭弹窗（「不再提示」）或重启作用域成功后调用，本版本不再弹窗。
+     *
+     * 同步落盘（commit）：用户点完「不再提示」马上从最近任务划掉，异步的 apply
+     * 可能还没写完就被杀，下次启动又会弹出来。
+     */
     fun acknowledge(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_HANDLED_VERSION, BuildConfig.VERSION_CODE)
-            .apply()
+            .commit()
     }
 }
 
@@ -105,7 +111,8 @@ internal object ChangelogGate {
  * 每次发版只需要整体替换 `res/values/changelog.xml` 与 `res/values-en/changelog.xml`
  * 里的那一段（只保留当前版本的日志，不做历史累积），不用改这里的代码。
  *
- * 底部「稍后 / 重启作用域」固定在滚动区域之外，内容再长也不会被顶走。
+ * 底部「不再提示 / 重启作用域」固定在滚动区域之外，内容再长也不会被顶走。
+ * 关掉弹窗本身就算处理过本版本：调用方在 [onDismiss] 里写 handledVersionCode。
  * 重启过程沿用 [RestartController] 的状态：运行中禁用按钮，失败时在按钮上方
  * 显示 shell 的原始信息，成功后由调用方关闭弹窗并记录版本。
  */
@@ -114,7 +121,7 @@ internal fun ChangelogDialog(
     show: Boolean,
     restartState: RestartState,
     onRestart: () -> Unit,
-    onLater: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     if (!show) return
     val running = restartState is RestartState.Running
@@ -126,7 +133,7 @@ internal fun ChangelogDialog(
         show = true,
         title = stringResource(R.string.changelog_title),
         summary = stringResource(R.string.changelog_summary),
-        onDismissRequest = { if (!running) onLater() },
+        onDismissRequest = { if (!running) onDismiss() },
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = windowHeight * 0.68f)) {
             Column(
@@ -161,7 +168,7 @@ internal fun ChangelogDialog(
             ) {
                 TextButton(
                     text = stringResource(R.string.changelog_later),
-                    onClick = onLater,
+                    onClick = onDismiss,
                     enabled = !running,
                     modifier = Modifier.weight(1f),
                 )

@@ -564,7 +564,7 @@
     <string name="changelog_title">What\'s new</string>
     <string name="changelog_summary">Changes since the published 1.1.20. Restart the scope to apply them.</string>
     <string name="changelog_restart">Restart scope</string>
-    <string name="changelog_later">Later</string>
+    <string name="changelog_later">Don\'t show again</string>
 
     <string name="group_launcher_icon">Launcher icon</string>
     <string name="group_diagnostics">Diagnostics</string>
