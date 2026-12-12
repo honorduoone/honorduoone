@@ -560,7 +560,7 @@
     <string name="welcome_once">仅关闭一次</string>
 
     <string name="changelog_title">更新日志</string>
-    <string name="changelog_summary">以已发布的 1.1.17 为基准，重启作用域后生效。</string>
+    <string name="changelog_summary">以已发布的 1.1.20 为基准，重启作用域后生效。</string>
     <string name="changelog_restart">重启作用域</string>
     <string name="changelog_later">稍后</string>
 
