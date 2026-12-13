@@ -139,6 +139,7 @@ internal object BarClockManager {
                         "measure ${View.MeasureSpec.toString(heightSpec)} " +
                             "native=${native.measuredWidth}x$nativeH " +
                             "box=${renderer.boxWidth}x${renderer.boxHeight} " +
+                            "overflow=${renderer.overflowWidth} " +
                             "text=${native.textSize} capSize=${renderer.debugCaptionSize} " +
                             "capLine=${renderer.debugCaptionLine}",
                     )
@@ -511,6 +512,10 @@ internal object BarClockManager {
         var boxHeight = 0
             private set
 
+        /** 附加行相对盒子宽出的像素：绘制时向右溢出这一段（盒子本身不因此变宽）。 */
+        var overflowWidth = 0
+            private set
+
         /** 诊断读口。 */
         val debugCaptionSize: Float get() = captionSize
         val debugCaptionLine: Float get() = captionLine
@@ -623,9 +628,18 @@ internal object BarClockManager {
             }
             val wanted = max(nativeW, ceil(captionWidth).toInt() + padH)
             // 时间自己的宽度是下限：空间再紧也只缩附加行，绝不把时间压窄。
-            boxWidth = if (cap > 0) max(nativeW, min(wanted, cap)) else wanted
+            // 盒子宽度**恒等于原生宽度**：附加行比时间宽时不再把时钟 TextView 撑宽。
+            // 撑宽会让这一行在 LinearLayout 里多占一段，后面的图标区被整体推远——
+            // 真机截图里时钟右侧那一大片空白就是这么来的。附加行改为纯绘制层溢出。
+            boxWidth = nativeW
             boxHeight = nativeH
             fitCaptionIntoBox(native)
+            if (wanted > boxWidth) {
+                // 只用于日志：真正的溢出发生在绘制阶段，由 drawCaption 决定起点。
+                overflowWidth = wanted - boxWidth
+            } else {
+                overflowWidth = 0
+            }
         }
 
         /**
@@ -800,7 +814,10 @@ internal object BarClockManager {
             if (pieces == 0) return
 
             val innerW = (native.width - padH).toFloat()
-            var x = native.compoundPaddingLeft + (innerW - rowW) / 2f + timeDx
+            // 附加行比时间宽时向右溢出：起点固定在时间行的左缘，只往右画，不再
+            // 两侧对称外扩，也就不会把字压到屏幕左缘外或盖到时间左侧的留白上。
+            val centered = native.compoundPaddingLeft + (innerW - rowW) / 2f + timeDx
+            var x = if (rowW > innerW) native.compoundPaddingLeft + timeDx else centered
 
             if (dtW > 0f) {
                 paint.color = dtDrawColor
