@@ -3607,7 +3607,7 @@ object TrioRenderer {
         val lunarGap = a.clockLunarGap.toFloat()
         val rowGap = a.clockRowGap.toFloat()
         val topOffsetX = a.clockTopOffsetX.toFloat()
-        val bottomOffsetX = a.clockBottomOffsetX.toFloat()
+        // 旧「下层偏移」已从设置页下线：预览的第二行不再读它，避免老值继续影响示意。
 
         val previewCondition = if (weather.contains(" ")) weather.substringBefore(" ") else weather
         val previewTemp = if (weather.contains(" ")) weather.substringAfter(" ") else ""
@@ -3718,7 +3718,7 @@ object TrioRenderer {
             // the time's digits.
             TEXT.textSize = timeSize
             val timeBaseline = rowTop - TEXT.fontMetrics.ascent
-            var botX = cx - botW / 2f + bottomOffsetX
+            var botX = cx - botW / 2f
             if (lunar.isNotEmpty()) {
                 TEXT.getTextBounds(time, 0, time.length, inkBounds)
                 val timeCentre = timeBaseline + (inkBounds.top + inkBounds.bottom) * 0.5f
@@ -3793,7 +3793,7 @@ object TrioRenderer {
             // Row 2: Date + Lunar + Weekday.
             if (hasBottom) {
                 top += timeInk + gap
-                var botX = cx - botW / 2f + bottomOffsetX
+                var botX = cx - botW / 2f
                 val yBaseline = top - TEXT.fontMetrics.ascent
                 TEXT.textSize = lineSize
                 if (date.isNotEmpty()) {

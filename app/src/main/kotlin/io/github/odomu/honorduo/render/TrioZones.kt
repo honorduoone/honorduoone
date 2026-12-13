@@ -768,7 +768,6 @@ object TrioZones {
         if (a.showBolt != b.showBolt) n++
         if (a.showSim1 != b.showSim1) n++
         if (a.showSim2 != b.showSim2) n++
-        if (a.valueCentred != b.valueCentred) n++
         if (a.mobileTypeMode != b.mobileTypeMode) n++
         return n
     }
@@ -785,8 +784,6 @@ object TrioZones {
     private fun candidates(current: TrioSettings, zone: Zone): List<TrioSettings> {
         val out = ArrayList<TrioSettings>()
         val bools = booleanArrayOf(false, true)
-        val capsule = current.trioStyle == Prefs.STYLE_CAPSULE
-        val centres = if (capsule) booleanArrayOf(current.valueCentred) else bools
         // Keep an existing outside label when a request does not need to change it: the
         // editor places pieces inside the glyph, so it may preserve OUT_RING but must not
         // turn that separate label on as a side effect of clearing ink.
@@ -800,23 +797,20 @@ object TrioZones {
         val mobiles = if (zone == Zone.BOTTOM) bools else booleanArrayOf(current.showMobile)
         for (wifi in bools) {
             for (value in bools) {
-                for (centred in centres) {
-                    for (bolt in bools) {
-                        for (typeMode in typeModes) {
-                            for (mobile in mobiles) {
-                                for (sim1 in bools) {
-                                    for (sim2 in bools) {
-                                        out.add(current.copy().also {
-                                            it.showWifi = wifi
-                                            it.showValue = value
-                                            it.valueCentred = centred
-                                            it.showBolt = bolt
-                                            it.mobileTypeMode = typeMode
-                                            it.showMobile = mobile
-                                            it.showSim1 = sim1
-                                            it.showSim2 = sim2
-                                        })
-                                    }
+                for (bolt in bools) {
+                    for (typeMode in typeModes) {
+                        for (mobile in mobiles) {
+                            for (sim1 in bools) {
+                                for (sim2 in bools) {
+                                    out.add(current.copy().also {
+                                        it.showWifi = wifi
+                                        it.showValue = value
+                                        it.showBolt = bolt
+                                        it.mobileTypeMode = typeMode
+                                        it.showMobile = mobile
+                                        it.showSim1 = sim1
+                                        it.showSim2 = sim2
+                                    })
                                 }
                             }
                         }

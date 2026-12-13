@@ -189,12 +189,6 @@ class TrioAppearance(c: TrioSettings) {
     /** Toast on morph flip; see [Prefs.KEY_TRIO_MORPH_TOAST]. */
     @JvmField val trioMorphToast: Boolean = c.trioMorphToast
 
-    /** Wi-Fi traffic arrows (the arcs only); see [Prefs.KEY_TRAFFIC_ARROWS]. */
-    @JvmField val trafficArrows: Boolean = c.trafficArrows
-
-    /** Mobile traffic arrows (the SIM dots only); see [Prefs.KEY_MOBILE_TRAFFIC_ARROWS]. */
-    @JvmField val mobileTrafficArrows: Boolean = c.mobileTrafficArrows
-
     /** Charge fill breathing; see [Prefs.KEY_TRIO_CHARGE_BREATH]. */
     @JvmField val trioChargeBreath: Boolean = c.trioChargeBreath
 
@@ -281,7 +275,7 @@ class TrioAppearance(c: TrioSettings) {
     @JvmField val clockWeekday: Boolean = c.clockWeekday
 
     @JvmField val clockTopOffsetX: Int = c.clockTopOffsetX
-    @JvmField val clockBottomOffsetX: Int = c.clockBottomOffsetX
+    /** 已下线的「下层偏移」：键与字段仍兼容导入导出，但真机与预览都不再使用。 */
     @JvmField val clockLunarGap: Int = c.clockLunarGap
     @JvmField val clockRowGap: Int = c.clockRowGap
     @JvmField val clockTimeOffsetX: Int = c.clockTimeOffsetX
@@ -727,6 +721,25 @@ class TrioAppearance(c: TrioSettings) {
      */
     fun drawsBarClock(): Boolean = clockDate || clockWeekday ||
         clockLunar || clockWeather
+
+    /**
+     * 真机上附加行是否真的能画出来。
+     *
+     * 内容开关只决定「画什么」，这一条决定「画不画得出来」：模块启用、没开
+     * [barClockHidden]、时钟也没被放进字形。时钟进了字形时，状态栏那份原生时钟
+     * 已被隐藏，而字形只画时间本身、不画附加行——此时这几个内容开关无效。
+     */
+    fun drawsBarCaption(): Boolean =
+        enabled && !barClockHidden && !(glyph && hidesStatusClock())
+
+    /**
+     * 本模块是否自己画着一个受 [clockSize] / [clockWeight] 控制的时钟。
+     *
+     * 这两项不只管附加行：时钟放进字形后，字形里的时间也按它们取字号与字重。
+     * 所以它们只在「字形没在画时钟、附加行也没画」时才真的没有作用。
+     */
+    fun sizesOwnClock(): Boolean =
+        enabled && !barClockHidden && (drawsBarClock() || (glyph && hidesStatusClock()))
 
     /**
      * Whether the bar's own clock has to step aside for this appearance.

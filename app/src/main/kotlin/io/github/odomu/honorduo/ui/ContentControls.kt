@@ -693,6 +693,8 @@ private fun ContentControlRowBody(
             title = R.string.clock_weather_title,
             summaryRes = R.string.clock_weather_summary,
             dependencies = emptyList(),
+            enabled = a.drawsBarCaption(),
+            hintRes = captionHint(a),
         ) { value -> update { it.setClockWeather(value) } }
         ContentControl.ClockWeatherStyle -> if (force || settings.clockWeather) {
             ContentChoice(
@@ -707,12 +709,14 @@ private fun ContentControlRowBody(
                     R.string.weather_style_symbol_text,
                 ),
                 dependencies = listOf(settings.clockWeather to R.string.clock_weather_title),
+                enabled = a.drawsBarCaption(),
+                hintRes = captionHint(a),
             ) { value -> update { it.setClockWeatherStyle(value) } }
         } else Unit
         ContentControl.ClockStyle -> ContentChoice(
             selected = settings.clockStyle.coerceIn(0, 1),
             title = R.string.clock_layout_style_title,
-            summaryRes = null,
+            summaryRes = R.string.clock_layout_style_summary,
             options = listOf(R.string.clock_layout_style_classic, R.string.clock_layout_style_balanced),
             dependencies = emptyList(),
         ) { value -> update { it.setClockStyle(value) } }
@@ -870,13 +874,17 @@ private fun ContentControlRowBody(
             checked = settings.clockLunar,
             title = R.string.clock_lunar_title,
             summaryRes = R.string.clock_lunar_summary,
-            dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
+            dependencies = emptyList(),
+            enabled = a.drawsBarCaption(),
+            hintRes = captionHint(a),
         ) { value -> update { it.setClockLunar(value) } }
         ContentControl.ClockDate -> ContentToggle(
             checked = settings.clockDate,
             title = R.string.clock_date_title,
             summaryRes = R.string.clock_date_summary,
-            dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
+            dependencies = emptyList(),
+            enabled = a.drawsBarCaption(),
+            hintRes = captionHint(a),
         ) { value -> update { it.setClockDate(value) } }
         ContentControl.ClockDateFormat -> if (force || settings.clockDate) {
             ContentChoice(
@@ -889,7 +897,8 @@ private fun ContentControlRowBody(
                     R.string.clock_date_format_zh_md,
                     R.string.clock_date_format_zh_ymd,
                 ),
-                dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
+                dependencies = emptyList(),
+                enabled = a.drawsBarCaption(),
                 onChange = { value -> update { it.setClockDateFormat(value) } },
             )
         } else Unit
@@ -897,7 +906,9 @@ private fun ContentControlRowBody(
             checked = settings.clockWeekday,
             title = R.string.clock_weekday_title,
             summaryRes = R.string.clock_weekday_summary,
-            dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
+            dependencies = emptyList(),
+            enabled = a.drawsBarCaption(),
+            hintRes = captionHint(a),
         ) { value -> update { it.setClockWeekday(value) } }
         ContentControl.ClockWeekdayFormat -> if (force || settings.clockWeekday) {
             ContentChoice(
@@ -909,7 +920,8 @@ private fun ContentControlRowBody(
                     R.string.clock_weekday_format_zh_full,
                     R.string.clock_weekday_format_en_short,
                 ),
-                dependencies = listOf(!a.hasRingPart(Prefs.PART_CLOCK) to R.string.ring_position_clock),
+                dependencies = emptyList(),
+                enabled = a.drawsBarCaption(),
                 onChange = { value -> update { it.setClockWeekdayFormat(value) } },
             )
         } else Unit
@@ -1441,6 +1453,7 @@ private fun ContentChoice(
     options: List<Int>,
     dependencies: List<Pair<Boolean, Int>>,
     enabled: Boolean = true,
+    hintRes: Int? = null,
     blockedIndices: Set<Int> = emptySet(),
     onChange: (Int) -> Unit,
 ) {
@@ -1448,12 +1461,17 @@ private fun ContentChoice(
         val rowEnabled = enabled &&
             (LocalForceRow.current || dependencies.all { it.first }) &&
             !ContentLocked.current
+        // 与 [ContentToggle] 一致：原说明与置灰原因拼成一句，别因为置灰就只剩一个灰框。
+        val summary = listOfNotNull(
+            summaryRes?.let { stringResource(it) },
+            hintRes?.let { stringResource(it) },
+        ).joinToString(" ").ifEmpty { null }
         if (blockedIndices.isEmpty()) {
             GlassDropdownPreference(
                 items = options.map { stringResource(it) },
                 selectedIndex = selected,
                 title = stringResource(title),
-                summary = summaryRes?.let { stringResource(it) },
+                summary = summary,
                 insideMargin = SettingsItemMargin,
                 enabled = rowEnabled,
                 onSelectedIndexChange = onChange,
@@ -1474,7 +1492,7 @@ private fun ContentChoice(
                     enabled = rowEnabled,
                 ),
                 title = stringResource(title),
-                summary = summaryRes?.let { stringResource(it) },
+                summary = summary,
                 insideMargin = SettingsItemMargin,
                 enabled = rowEnabled,
             )
@@ -1555,6 +1573,16 @@ private fun ContentMultiChoice(
                 !ContentLocked.current,
         )
     }
+}
+
+/**
+ * 附加行那几项为什么用不了：三条原因各说一句，别把「总开关关了」也归到「时钟进了字形」。
+ */
+private fun captionHint(a: TrioAppearance): Int? = when {
+    a.drawsBarCaption() -> null
+    !a.enabled -> R.string.clock_caption_needs_module
+    a.barClockHidden -> R.string.clock_caption_hidden_clock
+    else -> R.string.clock_caption_needs_bar_clock
 }
 
 @Composable

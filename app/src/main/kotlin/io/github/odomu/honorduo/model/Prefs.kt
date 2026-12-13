@@ -235,16 +235,6 @@ object Prefs {
     /** Legacy boolean, read only while migrating to [KEY_MOBILE_TYPE_MODE]. */
     const val KEY_SHOW_MOBILE_TYPE = "show_mobile_type"
 
-    /**
-     * Draws the battery percentage enlarged in the middle of the ring, with the
-     * arcs shrunk into the 12 o'clock notch.
-     *
-     * The stored name is frozen at `"swap_wifi_value"` and must never change: it
-     * is a boolean the user may already have set, and rewriting the key would
-     * silently reset that choice on every existing install.
-     */
-    const val KEY_VALUE_CENTRED = "swap_wifi_value"
-
     /** Which three-in-one layout is drawn: one of the `STYLE_*` constants. */
     const val KEY_TRIO_STYLE = "trio_style"
 
@@ -328,7 +318,7 @@ object Prefs {
     val STYLED_KEYS: Set<String> = hashSetOf(
         KEY_SHOW_WIFI, KEY_SHOW_MOBILE, KEY_SHOW_VALUE, KEY_SHOW_BOLT,
         KEY_SHOW_SIM_1, KEY_SHOW_SIM_2, KEY_MOBILE_TYPE_MODE, KEY_RING_LAYOUT,
-        KEY_SIGNAL_MODE, KEY_STACKED_SIGNAL, KEY_DUAL_SIM, KEY_VALUE_CENTRED,
+        KEY_SIGNAL_MODE, KEY_STACKED_SIGNAL, KEY_DUAL_SIM,
     )
 
     /**
@@ -353,6 +343,21 @@ object Prefs {
     @JvmStatic
     fun styledBase(key: String): String =
         if (isCapsuleKey(key)) key.substring(0, key.length - STYLE_SUFFIX.length) else key
+
+    /**
+     * 已经下线的存储键。
+     *
+     * 导入时丢弃、本地残留顺手清掉，导出也不再带上，免得死键跟着备份一代代流传。
+     * 带 `@capsule` 后缀的变体按 [styledBase] 归一后同样命中。
+     */
+    @JvmField
+    val RETIRED_KEYS: Set<String> = hashSetOf(
+        "traffic_arrows", "mobile_traffic_arrows", "swap_wifi_value",
+    )
+
+    /** 是否是已下线的键（含胶囊变体）。 */
+    @JvmStatic
+    fun isRetiredKey(key: String): Boolean = styledBase(key) in RETIRED_KEYS
 
     /** The retired one-piece-per-zone encodings, read once by [migrateLayout]. */
     const val KEY_RING_SLOTS_V2 = "ring_slots_v2"
@@ -1137,20 +1142,6 @@ object Prefs {
     const val DEF_TRIO_MORPH_TOAST = false
 
     /**
-     * Up/down traffic triangles on the glyph: Wi-Fi uses a TrafficStats delta sample,
-     * mobile data uses the modem's data-activity state. Nothing is drawn while idle.
-     *
-     * 两个方向各有独立开关：这里只管 Wi-Fi 弧上的三角，蜂窝信号点上的三角见
-     * [KEY_MOBILE_TRAFFIC_ARROWS]。
-     */
-    const val KEY_TRAFFIC_ARROWS = "traffic_arrows"
-    const val DEF_TRAFFIC_ARROWS = false
-
-    /** 移动流量（蜂窝信号点旁）的上下行三角，与 Wi-Fi 的开关互不影响。 */
-    const val KEY_MOBILE_TRAFFIC_ARROWS = "mobile_traffic_arrows"
-    const val DEF_MOBILE_TRAFFIC_ARROWS = false
-
-    /**
      * Charge fill breathing: while charging, the battery fill wanders between the
      * current level and +6% on a ~2.2s cycle, and the bolt shrinks with it.
      */
@@ -1285,9 +1276,6 @@ object Prefs {
 
     /** Off by default: the shipped look keeps the number in the centre only without Wi-Fi. */
     const val DEF_MOBILE_TYPE_MODE = MOBILE_TYPE_OUT_RING
-
-    /** Off by default: the arcs stay in the middle and the reading sits in the notch. */
-    const val DEF_VALUE_CENTRED = false
 
     /** The original arrangement: a battery ring with the content inside it. */
     const val STYLE_RING = 0
@@ -1469,8 +1457,15 @@ object Prefs {
     const val MIN_RING_SPACING_Y = -10
     const val MAX_RING_SPACING_Y = 20
 
-    const val MIN_CLOCK_OFFSET = -50
-    const val MAX_CLOCK_OFFSET = 50
+    /**
+     * 附加行水平位移的上下限，单位 dp。
+     *
+     * 附加行在时钟盒子里居中，两侧各剩大约一半状态栏宽度；典型的日期+星期+农历+天气
+     * 宽 80–200dp，360dp 屏上单侧余量 80–140dp。±100 足够把它推到靠近左右边缘，
+     * 又不会让整行完全飞出状态栏。
+     */
+    const val MIN_CLOCK_OFFSET = -100
+    const val MAX_CLOCK_OFFSET = 100
     const val MIN_CLOCK_LUNAR_GAP = 0
     const val MAX_CLOCK_LUNAR_GAP = 30
     /**

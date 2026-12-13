@@ -50,6 +50,14 @@ class SettingsRepository(context: Context) {
     private fun preferences() =
         appContext.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
 
+    init {
+        // 下线键留着没人读，但会跟着导出/导入一代代流传；启动时清一次本地残留。
+        val stale = preferences().all.keys.filter { Prefs.isRetiredKey(it) }
+        if (stale.isNotEmpty()) {
+            preferences().edit(commit = true) { stale.forEach { remove(it) } }
+        }
+    }
+
     /** The current values, as the preview should render them. */
     fun read(): TrioSettings = TrioSettings.from(preferences(), density)
 
@@ -99,8 +107,6 @@ class SettingsRepository(context: Context) {
         e.putBoolean(k, value) }
     /** SIM 2's own row of dots, placed as a component - see [Prefs.KEY_SHOW_SIM_2]. */
     fun setShowSim2(value: Boolean) = writeStyled(style(), Prefs.KEY_SHOW_SIM_2) { e, k ->
-        e.putBoolean(k, value) }
-    fun setValueCentred(value: Boolean) = writeStyled(style(), Prefs.KEY_VALUE_CENTRED) { e, k ->
         e.putBoolean(k, value) }
     /** 0 = hidden, 1 = inside the ring, 2 = outside it. */
     fun setMobileTypeMode(value: Int) = writeStyled(style(), Prefs.KEY_MOBILE_TYPE_MODE) { e, k ->
@@ -566,13 +572,6 @@ class SettingsRepository(context: Context) {
     /** Toast when the morph flips state - see [Prefs.KEY_TRIO_MORPH_TOAST]. */
     fun setTrioMorphToast(value: Boolean) = writeBoolean(Prefs.KEY_TRIO_MORPH_TOAST, value)
 
-    /** Live up/down traffic triangles on the Wi-Fi arcs - see [Prefs.KEY_TRAFFIC_ARROWS]. */
-    fun setTrafficArrows(value: Boolean) = writeBoolean(Prefs.KEY_TRAFFIC_ARROWS, value)
-
-    /** Live up/down traffic triangles on the SIM dots - see [Prefs.KEY_MOBILE_TRAFFIC_ARROWS]. */
-    fun setMobileTrafficArrows(value: Boolean) =
-        writeBoolean(Prefs.KEY_MOBILE_TRAFFIC_ARROWS, value)
-
     /** Charge fill breathing - see [Prefs.KEY_TRIO_CHARGE_BREATH]. */
     fun setTrioChargeBreath(value: Boolean) = writeBoolean(Prefs.KEY_TRIO_CHARGE_BREATH, value)
 
@@ -638,8 +637,6 @@ class SettingsRepository(context: Context) {
             prefs.putBoolean(Prefs.styledKey(Prefs.KEY_SHOW_SIM_2, style), snapshot.showSim2)
             prefs.putInt(Prefs.styledKey(Prefs.KEY_MOBILE_TYPE_MODE, style),
                 snapshot.mobileTypeMode)
-            prefs.putBoolean(Prefs.styledKey(Prefs.KEY_VALUE_CENTRED, style),
-                snapshot.valueCentred)
             prefs.putInt(Prefs.KEY_TRIO_STYLE, snapshot.trioStyle)
             prefs.putInt(Prefs.KEY_NAV_STYLE, snapshot.navStyle)
             prefs.putInt(Prefs.KEY_NAV_LABELS, snapshot.navLabels)
@@ -745,8 +742,6 @@ class SettingsRepository(context: Context) {
             prefs.putInt(Prefs.KEY_TRIO_DIGIT_SIZE, snapshot.trioDigitSize)
             prefs.putInt(Prefs.KEY_TRIO_MORPH_DEBUG, snapshot.trioMorphDebug)
             prefs.putBoolean(Prefs.KEY_TRIO_MORPH_TOAST, snapshot.trioMorphToast)
-            prefs.putBoolean(Prefs.KEY_TRAFFIC_ARROWS, snapshot.trafficArrows)
-            prefs.putBoolean(Prefs.KEY_MOBILE_TRAFFIC_ARROWS, snapshot.mobileTrafficArrows)
             prefs.putBoolean(Prefs.KEY_TRIO_CHARGE_BREATH, snapshot.trioChargeBreath)
             prefs.putInt(Prefs.KEY_TRIO_BT_BATTERY, snapshot.trioBtBattery)
             prefs.putBoolean(Prefs.KEY_TRIO_COMPACT_ROW, snapshot.trioCompactRow)
@@ -835,6 +830,8 @@ class SettingsRepository(context: Context) {
         val prefs = preferences().all
         val obj = org.json.JSONObject()
         for ((key, value) in prefs) {
+            // 已下线的键不再导出，否则备份会把死键一直带下去。
+            if (Prefs.isRetiredKey(key)) continue
             when (value) {
                 is Boolean -> obj.put(key, value)
                 is Int -> obj.put(key, value)
@@ -866,6 +863,11 @@ class SettingsRepository(context: Context) {
         var count = 0
         prefs.edit(commit = true) {
             for (key in obj.keys()) {
+                if (Prefs.isRetiredKey(key)) {
+                    // 老备份里的死键：不写入，顺手把本地残留（含 @capsule 变体）清掉。
+                    remove(key)
+                    continue
+                }
                 val value = obj.opt(key) ?: continue
                 when (value) {
                     is Boolean -> putBoolean(key, value)

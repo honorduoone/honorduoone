@@ -172,6 +172,13 @@ internal class SliderSpec(
     val titleRes: (TrioAppearance) -> Int,
     val summaryRes: (TrioAppearance) -> Int,
     val enabled: (TrioAppearance) -> Boolean,
+    /**
+     * 不可用时保留并置灰，而不是整行消失。
+     *
+     * 只给附加行那几项：它们依赖「时钟没进字形」这个用户不一定看得见的状态，
+     * 直接把行藏掉会让人以为设置没了；留在原地置灰，配合说明才解释得清。
+     */
+    val alwaysVisible: Boolean = false,
     /** The gates whose titles explain a greyed-out row, in reading order. */
     val step: Int = 1,
     val suffix: String? = null,
@@ -208,7 +215,8 @@ internal fun geometrySliders(): List<SliderSpec> {
             write = { r, v -> r.setClockSize(v) },
             titleRes = { R.string.clock_size_title },
             summaryRes = { R.string.clock_size_summary },
-            enabled = { true },
+            enabled = { it.sizesOwnClock() },
+            alwaysVisible = true,
         ),
         SliderSpec(
             group = GeometryGroup.Text,
@@ -220,7 +228,8 @@ internal fun geometrySliders(): List<SliderSpec> {
             write = { r, v -> r.setClockWeight(v) },
             titleRes = { R.string.clock_weight_title },
             summaryRes = { R.string.clock_weight_summary },
-            enabled = { true },
+            enabled = { it.sizesOwnClock() },
+            alwaysVisible = true,
         ),
         SliderSpec(
             group = GeometryGroup.Text,
@@ -231,19 +240,8 @@ internal fun geometrySliders(): List<SliderSpec> {
             write = { r, v -> r.setClockTopOffsetX(v) },
             titleRes = { R.string.clock_top_offset_x_title },
             summaryRes = { R.string.clock_top_offset_x_summary },
-            enabled = { true },
-            suffix = "dp",
-        ),
-        SliderSpec(
-            group = GeometryGroup.Text,
-            part = TrioZones.Part.CLOCK,
-            min = Prefs.MIN_CLOCK_OFFSET,
-            max = Prefs.MAX_CLOCK_OFFSET,
-            read = { it.clockBottomOffsetX },
-            write = { r, v -> r.setClockBottomOffsetX(v) },
-            titleRes = { R.string.clock_bottom_offset_x_title },
-            summaryRes = { R.string.clock_bottom_offset_x_summary },
-            enabled = { true },
+            enabled = { it.drawsBarCaption() && it.drawsBarClock() },
+            alwaysVisible = true,
             suffix = "dp",
         ),
         SliderSpec(
@@ -255,10 +253,11 @@ internal fun geometrySliders(): List<SliderSpec> {
             write = { r, v -> r.setClockRowGap(v) },
             titleRes = { R.string.clock_row_gap_title },
             summaryRes = { R.string.clock_row_gap_summary },
-            enabled = { true },
+            enabled = { it.drawsBarCaption() && it.drawsBarClock() },
+            alwaysVisible = true,
             suffix = "dp",
         ),
-        // 时间本身的位置：只挪绘制，不动字号与布局，上下两行与附加行跟着一起走。
+        // 时间本身的位置：只挪绘制，不动字号与布局，附加行不跟着走。
         SliderSpec(
             group = GeometryGroup.Text,
             part = TrioZones.Part.CLOCK,
@@ -268,7 +267,8 @@ internal fun geometrySliders(): List<SliderSpec> {
             write = { r, v -> r.setClockTimeOffsetX(v) },
             titleRes = { R.string.clock_time_offset_title },
             summaryRes = { R.string.clock_time_offset_summary },
-            enabled = { true },
+            enabled = { it.drawsBarCaption() && it.drawsBarClock() },
+            alwaysVisible = true,
             suffix = "dp",
         ),
         SliderSpec(
@@ -920,12 +920,17 @@ internal fun PartSettingsSheet(
 
                 // 先尺寸、后颜色：原先把「状态颜色」的开关与阈值排在尺寸滑杆之前，
                 // 色块却排在其后，同一组设置被尺寸行劈成两半，读起来要来回跳。
+                // 每次进来 geometrySliders() 都新建一批对象，拿引用比较永远不相等；改用
+                // 标题资源做稳定标识，搜索命中才能真正定位、高亮并强制显示这一行。
+                val highlightTitle = highlightSlider?.titleRes?.invoke(a)
                 rows.forEach { spec ->
+                    val highlighted = highlightTitle != null &&
+                        spec.titleRes(a) == highlightTitle
                     // A row whose setting is off is not shown at all, not greyed -
                     // except the row the search jumped to, which must be there or the
                     // result would point at nothing.
-                    if (spec.enabled(a) || spec === highlightSlider) {
-                        if (spec === highlightSlider) {
+                    if (spec.enabled(a) || spec.alwaysVisible || highlighted) {
+                        if (highlighted) {
                             Box(
                                 Modifier
                                     .fillMaxWidth()

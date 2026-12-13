@@ -110,7 +110,6 @@
 
     <string name="section_feature_switches">Feature Switches</string>
     <string name="section_merge_style">Merge Style</string>
-    <string name="section_traffic_arrows">Traffic arrows</string>
     <string name="master_module_title">Module master switch</string>
     <string name="master_module_summary">Disables every feature (trio glyph, dual-row signal, icon replacement, notification filtering, …); restart SystemUI to apply</string>
     <string name="harmony_stacked_title">HarmonyOS stacked signal</string>
@@ -306,10 +305,10 @@
     <string name="value_weight_summary">The default is 600 and the slider covers 100–900.</string>
 
     <string name="clock_size_title">Overall clock size</string>
-    <string name="clock_size_summary">The default is 36 and the slider covers 16–44.</string>
+    <string name="clock_size_summary">Only sizes the clocks the module draws itself (the glyph clock and the caption row above the time); the system status-bar time itself is untouched. The default is 36 and the slider covers 16–44.</string>
 
     <string name="clock_date_title">Show date</string>
-    <string name="clock_date_summary">Stacked above the system clock; not shown once the time is placed in the glyph.</string>
+    <string name="clock_date_summary">Stacked above the system clock; not shown once the clock is placed in the glyph, and this row is greyed out then.</string>
     <string name="clock_date_format_title">Date format</string>
     <string name="clock_date_format_slash_md">Month/Day</string>
     <string name="clock_date_format_slash_ymd">Year/Month/Day</string>
@@ -317,19 +316,22 @@
     <string name="clock_date_format_zh_ymd">Chinese Y/M/D</string>
 
     <string name="clock_lunar_title">Show lunar calendar</string>
-    <string name="clock_lunar_summary">Show lunar calendar in split two-row style.</string>
+    <string name="clock_lunar_summary">Shows the lunar date on the same row as the date, weekday and weather; not shown once the clock is in the glyph.</string>
 
     <string name="clock_weekday_title">Show weekday</string>
-    <string name="clock_weekday_summary">Shares the date\'s line; alone it shows the weekday only.</string>
+    <string name="clock_weekday_summary">Shares the date\'s line; alone it shows the weekday only. Not shown once the clock is in the glyph.</string>
     <string name="clock_weekday_format_title">Weekday format</string>
     <string name="clock_weekday_format_zh_short">Chinese short (周xx)</string>
     <string name="clock_weekday_format_zh_full">Chinese full (星期xx)</string>
     <string name="clock_weekday_format_en_short">English short (e.g. Thu)</string>
 
     <string name="clock_weather_title">Show weather</string>
-    <string name="clock_weather_summary">Show real-time weather and temperature in status bar clock.</string>
+    <string name="clock_weather_summary">Shows real-time weather and temperature above the time; not shown once the clock is in the glyph.</string>
+    <string name="clock_caption_needs_bar_clock">The clock is drawn in the glyph, so there is no room for the caption row; move the clock out of the glyph to use it.</string>
+    <string name="clock_caption_needs_module">The module master switch is off, so the caption row is not drawn.</string>
+    <string name="clock_caption_hidden_clock">「Hide clock」 is on, so the caption row is not drawn either.</string>
     <string name="hide_status_clock_title">Hide clock</string>
-    <string name="hide_status_clock_summary">Master switch: with it on, neither the system clock nor the module\'s own clock is shown.</string>
+    <string name="hide_status_clock_summary">Master switch: with it on, the system status-bar clock is hidden and the glyph\'s own clock is hidden with it.</string>
     <string name="hide_alarm_icon_title">Hide alarm</string>
     <string name="hide_alarm_icon_summary">Hides the alarm icon in the status bar; the alarm still rings as usual.</string>
     <string name="hide_bluetooth_icon_title">Hide Bluetooth</string>
@@ -342,22 +344,21 @@
     <string name="weather_style_icon_text">Vector + text</string>
     <string name="weather_style_symbol">Font symbol</string>
     <string name="weather_style_symbol_text">Symbol + text</string>
-    <string name="clock_layout_style_title">Row order</string>
+    <string name="clock_layout_style_title">Row order (preview only)</string>
+    <string name="clock_layout_style_summary">Only changes the sample layout in the clock card preview; on the device the status bar always shows the time with the caption row above it.</string>
     <string name="clock_layout_style_classic">Time on top</string>
     <string name="clock_layout_style_balanced">Date on top</string>
     <string name="clock_top_offset_x_title">Top row offset</string>
-    <string name="clock_top_offset_x_summary">Horizontal offset for weekday and time.</string>
-    <string name="clock_bottom_offset_x_title">Bottom row offset</string>
-    <string name="clock_bottom_offset_x_summary">Horizontal offset for date and lunar calendar.</string>
+    <string name="clock_top_offset_x_summary">Horizontal offset for the caption row above the time - date, weekday, lunar date and weather; the time itself stays put.</string>
     <string name="clock_lunar_gap_title">Lunar gap</string>
     <string name="clock_lunar_gap_summary">Spacing between date and lunar calendar.</string>
     <string name="clock_row_gap_title">Row spacing</string>
-    <string name="clock_row_gap_summary">Vertical spacing between top row and bottom row.</string>
+    <string name="clock_row_gap_summary">Vertical spacing between the caption row and the time; only affects the caption row, the time itself stays put.</string>
     <string name="clock_time_offset_title">Time position</string>
-    <string name="clock_time_offset_summary">Moves the time itself left or right; date, weekday, lunar and weather follow it.</string>
+    <string name="clock_time_offset_summary">Moves the time itself left or right; the date, weekday, lunar date and weather above stay where they are and do not move with it.</string>
 
     <string name="clock_weight_title">Overall clock weight</string>
-    <string name="clock_weight_summary">The default is 600 and the slider covers 100–900.</string>
+    <string name="clock_weight_summary">Only sets the weight of the clocks the module draws itself (the glyph clock and the caption row above the time); the system status-bar time itself is untouched. The default is 600 and the slider covers 100–900.</string>
 
     <string name="color_clock_weekday_title">Weekday color</string>
     <string name="color_clock_date_title">Date color</string>
@@ -456,7 +457,7 @@
     <string name="stacked_signal_summary">Draw the module\'s own dot rows outside the ring; off hands the signal back to MagicOS.</string>
     <string name="dual_signal_title">Dual-row signal</string>
     <string name="dual_signal_disables">Unavailable while Dual signal is on: the trio glyph does not draw the signal then.</string>
-    <string name="dual_signal_summary">Replace the native signal cluster with dual rows drawn in the out-signal look (capsule bars for the primary SIM over dots for the secondary). Column count follows 「4/5 bars」, row style follows 「Stack style」, arrows follow 「Show traffic activity icon」, and the type caption uses the dual-row label switch. Mutually exclusive with the ring/capsule: turning this on switches the trio glyph off.</string>
+    <string name="dual_signal_summary">Replace the native signal cluster with dual rows drawn in the out-signal look (capsule bars for the primary SIM over dots for the secondary). Column count follows 「4/5 bars」, row style follows 「Stack style」, arrows follow 「Show traffic activity icon」, and the type caption uses the dual-row label switch. Only appears with two SIMs, the signal dots on, and a SIM using mobile data while Wi-Fi is off. Mutually exclusive with the ring/capsule: turning this on switches the trio glyph off.</string>
     <string name="glyph_dual_exclusive">Ring/capsule and dual rows are mutually exclusive: turning one on switches the other off.</string>
     <string name="dual_signal_label_title">Dual-row type label</string>
     <string name="dual_signal_label_summary">Show the network type (5G / 4G ...) beside the dual rows; the native type label disappears with the hidden signal group and is restored here.</string>
@@ -536,7 +537,7 @@
     <string name="ring_stack_flat_title">Flatten in-ring dots</string>
     <string name="ring_stack_flat_summary">Lays the in-ring signal dots on a straight line instead of the arc; off follows the arc.</string>
     <string name="clock_ink_centre_title">Centre the clock by ink</string>
-    <string name="clock_ink_centre_summary">Centres the clock on this string\'s actual ink rather than the font\'s overall metrics; more accurate for digits.</string>
+    <string name="clock_ink_centre_summary">Only affects the clock in the capsule layout: it centres vertically on this string\'s actual ink rather than the font\'s overall metrics. The ring layout already centres by ink and the rectangular layout draws no clock, so changing this makes no difference there. Restart SystemUI after changing it.</string>
     <string name="opening_text_inset_title">Inset opening readings</string>
     <string name="opening_text_inset_summary">Pulls the readings in the opening back by half a body stroke at each end so they clear the caps.</string>
     <string name="ring_row_pitch_title">Row gap follows dot size</string>
@@ -564,7 +565,7 @@
     <string name="welcome_once">Close once</string>
 
     <string name="changelog_title">What\'s new</string>
-    <string name="changelog_summary">Changes since the published 1.1.22. Restart the scope to apply them.</string>
+    <string name="changelog_summary">Changes since the published 1.1.23. Restart the scope to apply them.</string>
     <string name="changelog_restart">Restart scope</string>
     <string name="changelog_later">Don\'t show again</string>
 
@@ -629,6 +630,7 @@
     <string name="diag_status_rows">Status bar rows</string>
     <string name="diag_status_icons">Status icons</string>
     <string name="diag_status_weather">Weather</string>
+    <string name="diag_status_clock">Clock</string>
     <string name="diag_label_hook_summary">Hook overview</string>
     <string name="diag_label_snapshot_format">Format</string>
     <string name="diag_label_snapshot_pid">PID</string>
@@ -666,9 +668,9 @@
     <string name="group_debug">Debug</string>
     <string name="group_font">Font</string>
     <string name="replace_wifi_icon_title">Replace Wi-Fi icon</string>
-    <string name="replace_wifi_icon_summary">Replace status bar Wi-Fi icon with built-in style (supports Wi-Fi 5/6/7)</string>
+    <string name="replace_wifi_icon_summary">Replace status bar Wi-Fi icon with built-in style (supports Wi-Fi 5/6/7); no visible effect while the trio glyph draws that icon itself.</string>
     <string name="replace_status_icon_title">Replace status icons</string>
-    <string name="replace_status_icon_summary">Replace alarm, NFC, hotspot, VPN, Bluetooth, silent, vibrate, DND, etc. with built-in style</string>
+    <string name="replace_status_icon_summary">Replace alarm, NFC, hotspot, VPN, Bluetooth, silent, vibrate, DND, eye comfort, location and other status icons with the built-in style; no visible effect while the trio glyph draws those icons itself.</string>
     <string name="font_title">Custom font</string>
     <string name="font_summary_system">The system font. Tap to pick a font file (.ttf / .otf).</string>
     <string name="font_installing">Installing…</string>
@@ -690,11 +692,6 @@
     <string name="trio_morph_debug_summary">Forces the morph progress (0–100); -1 follows the live panel state. Diagnostics only.</string>
     <string name="trio_morph_toast_title">Morph state toast</string>
     <string name="trio_morph_toast_summary">Toasts when the morph flips between expanded and collapsed. Diagnostics only.</string>
-    <!-- Live traffic triangles on the Wi-Fi arcs and the signal dots. -->
-    <string name="traffic_arrows_title">Wi-Fi traffic arrows</string>
-    <string name="traffic_arrows_summary">Draws live up/down triangles on the Wi-Fi arcs; nothing while idle.</string>
-    <string name="mobile_traffic_arrows_title">Mobile traffic arrows</string>
-    <string name="mobile_traffic_arrows_summary">Draws live up/down triangles on the cellular signal dots, driven by the modem\'s data-activity state.</string>
     <!-- Charge fill breathing while the charger is attached. -->
     <string name="trio_charge_breath_title">Charging breath</string>
     <string name="trio_charge_breath_summary">While charging, the fill wanders between the level and +6% and the bolt shrinks with it.</string>

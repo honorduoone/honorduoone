@@ -1069,9 +1069,6 @@ private fun applyZoneAssignment(
     if (next.showValue != settings.showValue) repository.setShowValue(next.showValue)
     if (next.showBolt != settings.showBolt) repository.setShowBolt(next.showBolt)
     if (next.dualSim != settings.dualSim) repository.setDualSim(next.dualSim)
-    if (next.valueCentred != settings.valueCentred) {
-        repository.setValueCentred(next.valueCentred)
-    }
     if (next.mobileTypeMode != settings.mobileTypeMode) {
         repository.setMobileTypeMode(next.mobileTypeMode)
     }

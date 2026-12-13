@@ -135,13 +135,6 @@ class TrioSettings {
     /** Toast on morph flip; see [Prefs.KEY_TRIO_MORPH_TOAST]. */
     @JvmField
     var trioMorphToast = Prefs.DEF_TRIO_MORPH_TOAST
-    /** Wi-Fi / mobile traffic arrows; see [Prefs.KEY_TRAFFIC_ARROWS]. */
-    @JvmField
-    var trafficArrows = Prefs.DEF_TRAFFIC_ARROWS
-
-    /** 移动流量上下行三角：独立开关，使用 modem 的 data-activity 读数。 */
-    @JvmField
-    var mobileTrafficArrows = Prefs.DEF_MOBILE_TRAFFIC_ARROWS
     /** Charge fill breathing; see [Prefs.KEY_TRIO_CHARGE_BREATH]. */
     @JvmField
     var trioChargeBreath = Prefs.DEF_TRIO_CHARGE_BREATH
@@ -222,14 +215,6 @@ class TrioSettings {
     /** Where the network type is drawn: [Prefs.MOBILE_TYPE_OFF] / `_IN_RING` / `_OUT_RING`. */
     @JvmField
     var mobileTypeMode = Prefs.MOBILE_TYPE_OFF
-
-    /**
-     * Draws the percentage enlarged in the middle of the ring, with the arcs shrunk
-     * into the 12 o'clock notch. Stored under the frozen key
-     * [Prefs.KEY_VALUE_CENTRED].
-     */
-    @JvmField
-    var valueCentred = false
 
     /** Bottom-bar material; see [Prefs.KEY_NAV_STYLE]. */
     @JvmField
@@ -539,8 +524,6 @@ class TrioSettings {
             trioDigitSize = Prefs.DEF_TRIO_DIGIT_SIZE
             trioMorphDebug = Prefs.DEF_TRIO_MORPH_DEBUG
             trioMorphToast = Prefs.DEF_TRIO_MORPH_TOAST
-            trafficArrows = Prefs.DEF_TRAFFIC_ARROWS
-            mobileTrafficArrows = Prefs.DEF_MOBILE_TRAFFIC_ARROWS
             trioChargeBreath = Prefs.DEF_TRIO_CHARGE_BREATH
             trioBtBattery = Prefs.DEF_TRIO_BT_BATTERY
             trioCompactRow = Prefs.DEF_TRIO_COMPACT_ROW
@@ -563,7 +546,6 @@ class TrioSettings {
             notifHideHotspot = Prefs.DEF_NOTIF_HIDE_HOTSPOT
             notifHideUsb = Prefs.DEF_NOTIF_HIDE_USB
             mobileTypeMode = Prefs.DEF_MOBILE_TYPE_MODE
-            valueCentred = Prefs.DEF_VALUE_CENTRED
             navStyle = Prefs.DEF_NAV_STYLE
             navLabels = Prefs.DEF_NAV_LABELS
             trioStyle = Prefs.DEF_TRIO_STYLE
@@ -780,10 +762,6 @@ class TrioSettings {
                 p.getInt(Prefs.KEY_TRIO_MORPH_DEBUG, Prefs.DEF_TRIO_MORPH_DEBUG),
             )
             s.trioMorphToast = p.getBoolean(Prefs.KEY_TRIO_MORPH_TOAST, Prefs.DEF_TRIO_MORPH_TOAST)
-            s.trafficArrows = p.getBoolean(Prefs.KEY_TRAFFIC_ARROWS, Prefs.DEF_TRAFFIC_ARROWS)
-            s.mobileTrafficArrows = p.getBoolean(
-                Prefs.KEY_MOBILE_TRAFFIC_ARROWS, Prefs.DEF_MOBILE_TRAFFIC_ARROWS
-            )
             s.trioChargeBreath = p.getBoolean(Prefs.KEY_TRIO_CHARGE_BREATH, Prefs.DEF_TRIO_CHARGE_BREATH)
             s.trioBtBattery = p.getInt(
                 Prefs.KEY_TRIO_BT_BATTERY, Prefs.DEF_TRIO_BT_BATTERY,
@@ -812,9 +790,6 @@ class TrioSettings {
                 p.getBoolean(Prefs.KEY_NOTIF_HIDE_HOTSPOT, Prefs.DEF_NOTIF_HIDE_HOTSPOT)
             s.notifHideUsb = p.getBoolean(Prefs.KEY_NOTIF_HIDE_USB, Prefs.DEF_NOTIF_HIDE_USB)
             s.mobileTypeMode = readMobileTypeMode(p, s.trioStyle)
-            s.valueCentred = readStyledBoolean(
-                p, Prefs.KEY_VALUE_CENTRED, Prefs.DEF_VALUE_CENTRED, s.trioStyle,
-            )
             s.ringZones = Prefs.decodeLayout(readRingLayout(p, s.trioStyle))
             s.dualSim = readStyledBoolean(p, Prefs.KEY_DUAL_SIM, Prefs.DEF_DUAL_SIM, s.trioStyle)
             s.signalMode = Prefs.clamp(
@@ -1167,10 +1142,6 @@ class TrioSettings {
                 bundle.getInt(Prefs.KEY_TRIO_MORPH_DEBUG, Prefs.DEF_TRIO_MORPH_DEBUG),
             )
             s.trioMorphToast = bundle.getBoolean(Prefs.KEY_TRIO_MORPH_TOAST, Prefs.DEF_TRIO_MORPH_TOAST)
-            s.trafficArrows = bundle.getBoolean(Prefs.KEY_TRAFFIC_ARROWS, Prefs.DEF_TRAFFIC_ARROWS)
-            s.mobileTrafficArrows = bundle.getBoolean(
-                Prefs.KEY_MOBILE_TRAFFIC_ARROWS, Prefs.DEF_MOBILE_TRAFFIC_ARROWS
-            )
             s.trioChargeBreath = bundle.getBoolean(Prefs.KEY_TRIO_CHARGE_BREATH, Prefs.DEF_TRIO_CHARGE_BREATH)
             s.trioBtBattery = bundle.getInt(
                 Prefs.KEY_TRIO_BT_BATTERY, Prefs.DEF_TRIO_BT_BATTERY,
@@ -1200,9 +1171,6 @@ class TrioSettings {
                 bundle.getBoolean(Prefs.KEY_NOTIF_HIDE_HOTSPOT, Prefs.DEF_NOTIF_HIDE_HOTSPOT)
             s.notifHideUsb = bundle.getBoolean(Prefs.KEY_NOTIF_HIDE_USB, Prefs.DEF_NOTIF_HIDE_USB)
             s.mobileTypeMode = readMobileTypeMode(bundle, s.trioStyle)
-            s.valueCentred = readStyledBoolean(
-                bundle, Prefs.KEY_VALUE_CENTRED, Prefs.DEF_VALUE_CENTRED, s.trioStyle,
-            )
             s.ringZones = Prefs.decodeLayout(readRingLayout(bundle, s.trioStyle))
             s.dualSim = readStyledBoolean(bundle, Prefs.KEY_DUAL_SIM, Prefs.DEF_DUAL_SIM, s.trioStyle)
             s.signalMode = Prefs.clamp(
@@ -1677,7 +1645,6 @@ class TrioSettings {
         s.showCollisionBox = showCollisionBox
         s.conflictWarning = conflictWarning
         s.mobileTypeMode = mobileTypeMode
-        s.valueCentred = valueCentred
         s.navStyle = navStyle
         s.navLabels = navLabels
         s.trioStyle = trioStyle
@@ -1791,7 +1758,6 @@ class TrioSettings {
             s.showSim1 = other.showSim1
             s.showSim2 = other.showSim2
             s.mobileTypeMode = other.mobileTypeMode
-            s.valueCentred = other.valueCentred
             s.dualSim = other.dualSim
             s.signalMode = other.signalMode
             s.stackedSignal = other.stackedSignal
@@ -1848,7 +1814,6 @@ class TrioSettings {
             Prefs.KEY_CONFLICT_WARNING -> conflictWarning = src.conflictWarning
             Prefs.KEY_SHOW_MOBILE_ACTIVITY -> showMobileActivity = src.showMobileActivity
             Prefs.KEY_MOBILE_TYPE_MODE -> mobileTypeMode = src.mobileTypeMode
-            Prefs.KEY_VALUE_CENTRED -> valueCentred = src.valueCentred
             Prefs.KEY_NAV_STYLE -> navStyle = Prefs.normalizeNavStyle(src.navStyle)
             Prefs.KEY_NAV_LABELS -> navLabels = Prefs.normalizeNavLabels(src.navLabels)
             Prefs.KEY_TRIO_STYLE -> trioStyle = Prefs.normalizeTrioStyle(src.trioStyle)
@@ -1947,8 +1912,6 @@ class TrioSettings {
             Prefs.KEY_TRIO_DIGIT_SIZE -> trioDigitSize = src.trioDigitSize
             Prefs.KEY_TRIO_MORPH_DEBUG -> trioMorphDebug = src.trioMorphDebug
             Prefs.KEY_TRIO_MORPH_TOAST -> trioMorphToast = src.trioMorphToast
-            Prefs.KEY_TRAFFIC_ARROWS -> trafficArrows = src.trafficArrows
-            Prefs.KEY_MOBILE_TRAFFIC_ARROWS -> mobileTrafficArrows = src.mobileTrafficArrows
             Prefs.KEY_TRIO_CHARGE_BREATH -> trioChargeBreath = src.trioChargeBreath
             Prefs.KEY_TRIO_BT_BATTERY -> trioBtBattery = src.trioBtBattery
             Prefs.KEY_TRIO_COMPACT_ROW -> trioCompactRow = src.trioCompactRow
@@ -2018,7 +1981,6 @@ class TrioSettings {
         putBoolean(Prefs.KEY_CONFLICT_WARNING, conflictWarning)
         putInt(Prefs.styledKey(Prefs.KEY_MOBILE_TYPE_MODE, style), mobileTypeMode)
         putBoolean(Prefs.styledKey(Prefs.KEY_SHOW_MOBILE_ACTIVITY, style), showMobileActivity)
-        putBoolean(Prefs.styledKey(Prefs.KEY_VALUE_CENTRED, style), valueCentred)
         putString(Prefs.styledKey(Prefs.KEY_RING_LAYOUT, style), Prefs.encodeLayout(ringZones))
         putBoolean(Prefs.styledKey(Prefs.KEY_DUAL_SIM, style), dualSim)
         putInt(
@@ -2117,8 +2079,6 @@ class TrioSettings {
         putInt(Prefs.KEY_TRIO_DIGIT_SIZE, trioDigitSize)
         putInt(Prefs.KEY_TRIO_MORPH_DEBUG, trioMorphDebug)
         putBoolean(Prefs.KEY_TRIO_MORPH_TOAST, trioMorphToast)
-        putBoolean(Prefs.KEY_TRAFFIC_ARROWS, trafficArrows)
-        putBoolean(Prefs.KEY_MOBILE_TRAFFIC_ARROWS, mobileTrafficArrows)
         putBoolean(Prefs.KEY_TRIO_CHARGE_BREATH, trioChargeBreath)
         putInt(Prefs.KEY_TRIO_BT_BATTERY, trioBtBattery)
         putBoolean(Prefs.KEY_TRIO_COMPACT_ROW, trioCompactRow)
@@ -2179,7 +2139,6 @@ class TrioSettings {
             conflictWarning == other.conflictWarning &&
             mobileTypeMode == other.mobileTypeMode &&
             showMobileActivity == other.showMobileActivity &&
-            valueCentred == other.valueCentred &&
             navStyle == other.navStyle &&
             navLabels == other.navLabels &&
             trioStyle == other.trioStyle &&
@@ -2277,8 +2236,6 @@ class TrioSettings {
             trioDigitSize == other.trioDigitSize &&
             trioMorphDebug == other.trioMorphDebug &&
             trioMorphToast == other.trioMorphToast &&
-            trafficArrows == other.trafficArrows &&
-            mobileTrafficArrows == other.mobileTrafficArrows &&
             trioChargeBreath == other.trioChargeBreath &&
             trioBtBattery == other.trioBtBattery &&
             trioCompactRow == other.trioCompactRow &&

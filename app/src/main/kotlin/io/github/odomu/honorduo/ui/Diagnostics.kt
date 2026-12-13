@@ -286,6 +286,7 @@ internal class ModuleDiagnostics(
         "rows" -> str(R.string.diag_status_rows)
         "icons" -> str(R.string.diag_status_icons)
         "weather" -> str(R.string.diag_status_weather)
+        "clock" -> str(R.string.diag_status_clock)
         else -> section
     }
 

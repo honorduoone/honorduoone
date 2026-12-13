@@ -62,7 +62,7 @@
     <string name="stacked_signal_summary">环外信号画成模块自己的两排点；关闭则交还 MagicOS 的原生信号格。</string>
     <string name="dual_signal_title">双排信号</string>
     <string name="dual_signal_disables">双排信号开启时不可用：此时三合一不绘制信号。</string>
-    <string name="dual_signal_summary">原生信号格替换为 Duo 外置信号观感的双排（上排主卡胶囊柱、下排副卡圆点）。柱数沿用「4柱/5柱」、行样式沿用「堆叠风格」、上下行箭头跟随「显示流量活动图标」，制式标用「双排制式标」。与圆环/胶囊互斥：开启本项会自动关闭三合一字形。</string>
+    <string name="dual_signal_summary">原生信号格替换为 Duo 外置信号观感的双排（上排主卡胶囊柱、下排副卡圆点）。柱数沿用「4柱/5柱」、行样式沿用「堆叠风格」、上下行箭头跟随「显示流量活动图标」，制式标用「双排制式标」。要双卡、开启信号点、SIM 卡正在用移动数据且没连 Wi-Fi 时才会出现。与圆环/胶囊互斥：开启本项会自动关闭三合一字形。</string>
     <string name="glyph_dual_exclusive">圆环/胶囊与双排信号互斥：开启其中一个会自动关闭另一个。</string>
     <string name="dual_signal_label_title">双排制式标</string>
     <string name="dual_signal_label_summary">在双排信号旁显示网络制式（5G / 4G 等）；原生制式标随被隐藏的信号组一同消失，由此补回。</string>
@@ -163,7 +163,6 @@
 
     <string name="section_feature_switches">功能开关</string>
     <string name="section_merge_style">合并风格</string>
-    <string name="section_traffic_arrows">流量箭头</string>
     <string name="master_module_title">模块总开关</string>
     <string name="master_module_summary">所有功能失效开关：关闭后三合一图标、双排信号、图标替换、通知净化等全部停止生效，需重启系统界面</string>
     <string name="harmony_stacked_title">鸿蒙堆叠信号</string>
@@ -354,10 +353,10 @@
     <string name="value_weight_summary">默认 600，可调 100–900。</string>
 
     <string name="clock_size_title">整体字号</string>
-    <string name="clock_size_summary">默认 36，可调 16–44。</string>
+    <string name="clock_size_summary">只改本模块自己画的时钟与附加行（字形里的时钟、时间上方的附加行），系统状态栏的时间本身不变；默认 36，可调 16–44。</string>
 
     <string name="clock_date_title">显示日期</string>
-    <string name="clock_date_summary">叠加在系统时钟上方；时间放进环内或胶囊后不显示。</string>
+    <string name="clock_date_summary">叠加在系统时钟上方；时钟放进字形（圆环/胶囊/矩形）后不显示，本项会置灰。</string>
     <string name="clock_date_format_title">日期格式</string>
     <string name="clock_date_format_slash_md">月/日</string>
     <string name="clock_date_format_slash_ymd">年/月/日</string>
@@ -365,19 +364,22 @@
     <string name="clock_date_format_zh_ymd">年月日</string>
 
     <string name="clock_lunar_title">显示农历</string>
-    <string name="clock_lunar_summary">在双行分列中显示农历日期。</string>
+    <string name="clock_lunar_summary">与日期、星期、天气同排显示农历；时钟放进字形后不显示。</string>
 
     <string name="clock_weekday_title">显示星期</string>
-    <string name="clock_weekday_summary">与日期同一行；只开这一项时单独显示星期。</string>
+    <string name="clock_weekday_summary">与日期同一行；只开这一项时单独显示星期。时钟放进字形后不显示。</string>
     <string name="clock_weekday_format_title">星期格式</string>
     <string name="clock_weekday_format_zh_short">中文简写（周xx）</string>
     <string name="clock_weekday_format_zh_full">中文全写（星期xx）</string>
     <string name="clock_weekday_format_en_short">英文简写（如 Thu）</string>
 
     <string name="clock_weather_title">显示天气</string>
-    <string name="clock_weather_summary">在状态栏时钟显示实时天气与气温。</string>
+    <string name="clock_weather_summary">在时间上方显示实时天气与气温；时钟放进字形后不显示。</string>
+    <string name="clock_caption_needs_bar_clock">时钟已画进字形，附加行无处可画；把时钟移出字形后才生效。</string>
+    <string name="clock_caption_needs_module">模块总开关关闭，附加行不会画出来。</string>
+    <string name="clock_caption_hidden_clock">已开启「隐藏时钟」，附加行也不会画出来。</string>
     <string name="hide_status_clock_title">隐藏时钟</string>
-    <string name="hide_status_clock_summary">时钟显示总开关：开启后系统时钟与三合一自绘时钟都不显示。</string>
+    <string name="hide_status_clock_summary">时钟显示总开关：开启后系统状态栏时钟不显示，字形（圆环/胶囊/矩形）里的时钟也一并隐藏。</string>
     <string name="hide_alarm_icon_title">隐藏闹钟</string>
     <string name="hide_alarm_icon_summary">不在状态栏显示闹钟图标；闹钟本身仍会正常响铃。</string>
     <string name="hide_bluetooth_icon_title">隐藏蓝牙</string>
@@ -390,23 +392,22 @@
     <string name="weather_style_icon_text">矢量+文本</string>
     <string name="weather_style_symbol">字体符号</string>
     <string name="weather_style_symbol_text">符号+文本</string>
-    <string name="clock_layout_style_title">行显示顺序</string>
+    <string name="clock_layout_style_title">行显示顺序（仅预览）</string>
+    <string name="clock_layout_style_summary">只换时钟卡预览的示意排布；真机状态栏固定为时间在上、附加行在下，不能调换。</string>
     <string name="clock_layout_style_classic">时间在上</string>
     <string name="clock_layout_style_balanced">日期在上</string>
     <string name="clock_weight_title">整体字重</string>
-    <string name="clock_weight_summary">默认 600，可调 100–900。</string>
+    <string name="clock_weight_summary">只改本模块自己画的时钟与附加行（字形里的时钟、时间上方的附加行），系统状态栏的时间本身不变；默认 600，可调 100–900。</string>
 
 
     <string name="clock_top_offset_x_title">上层偏移</string>
-    <string name="clock_top_offset_x_summary">调整星期与时间的水平位置。</string>
-    <string name="clock_bottom_offset_x_title">下层偏移</string>
-    <string name="clock_bottom_offset_x_summary">调整日期与农历的水平位置。</string>
+    <string name="clock_top_offset_x_summary">时间上方那一行附加内容（日期、星期、农历、天气）的水平位置；时间本身不动。</string>
     <string name="clock_lunar_gap_title">农历间距</string>
     <string name="clock_lunar_gap_summary">调整日期与农历之间的间距。</string>
     <string name="clock_row_gap_title">上下间距</string>
-    <string name="clock_row_gap_summary">调整时间与日期之间的垂直间距。</string>
+    <string name="clock_row_gap_summary">调整附加行与时间之间的垂直间距；只影响附加行，时间本身不动。</string>
     <string name="clock_time_offset_title">时间水平位置</string>
-    <string name="clock_time_offset_summary">左右移动时间本身，正数向右、负数向左；日期、星期、农历与天气跟着一起走。</string>
+    <string name="clock_time_offset_summary">左右移动时间本身，正数向右、负数向左；上方的日期、星期、农历与天气保持原位，不跟着移动。</string>
     <string name="color_clock_weekday_title">星期颜色</string>
     <string name="color_clock_date_title">日期颜色</string>
     <string name="color_clock_lunar_title">农历颜色</string>
@@ -534,7 +535,7 @@
     <string name="ring_stack_flat_title">环内信号平铺</string>
     <string name="ring_stack_flat_summary">环内信号点排成水平直线而不是沿圆弧弯折；关闭时沿弧。</string>
     <string name="clock_ink_centre_title">时钟按墨迹居中</string>
-    <string name="clock_ink_centre_summary">时钟按这一串字的实际墨迹居中，而不是按字体整体度量；对数字更准。</string>
+    <string name="clock_ink_centre_summary">仅对胶囊布局里的时钟生效：按这一串字的实际墨迹垂直居中，而不是按字体整体度量；圆环布局本身就按墨迹居中，矩形布局不画时钟，改了都没影响。改完需重启 SystemUI。</string>
     <string name="opening_text_inset_title">开口读数内缩</string>
     <string name="opening_text_inset_summary">开口里的读数两端再让出半个体部线宽，避免贴住圆环端帽。</string>
     <string name="ring_row_pitch_title">行距跟随点径</string>
@@ -562,7 +563,7 @@
     <string name="welcome_once">仅关闭一次</string>
 
     <string name="changelog_title">更新日志</string>
-    <string name="changelog_summary">以已发布的 1.1.22 为基准，重启作用域后生效。</string>
+    <string name="changelog_summary">以已发布的 1.1.23 为基准，重启作用域后生效。</string>
     <string name="changelog_restart">重启作用域</string>
     <string name="changelog_later">不再提示</string>
 
@@ -627,6 +628,7 @@
     <string name="diag_status_rows">状态栏行</string>
     <string name="diag_status_icons">状态图标</string>
     <string name="diag_status_weather">天气</string>
+    <string name="diag_status_clock">时钟</string>
     <string name="diag_label_hook_summary">挂载总览</string>
     <string name="diag_label_snapshot_format">格式</string>
     <string name="diag_label_snapshot_pid">PID</string>
@@ -664,9 +666,9 @@
     <string name="group_debug">调试</string>
     <string name="group_font">字体</string>
     <string name="replace_wifi_icon_title">替换 WiFi 图标</string>
-    <string name="replace_wifi_icon_summary">状态栏 WiFi 图标换成内置风格（支持 WiFi 5 / 6 / 7 等）</string>
+    <string name="replace_wifi_icon_summary">状态栏 WiFi 图标换成内置风格（支持 WiFi 5 / 6 / 7 等）；三合一自己画这个图标时看不到效果。</string>
     <string name="replace_status_icon_title">替换状态图标</string>
-    <string name="replace_status_icon_summary">闹钟、NFC、热点、VPN、蓝牙、静音、振动、勿扰、护眼、定位等状态图标换成内置风格</string>
+    <string name="replace_status_icon_summary">闹钟、NFC、热点、VPN、蓝牙、静音、振动、勿扰、护眼、定位等状态图标换成内置风格；三合一接管这些图标时看不到效果。</string>
     <string name="font_title">自定义字体</string>
     <string name="font_summary_system">系统默认字体。点按选择字体文件（.ttf / .otf）。</string>
     <string name="font_installing">正在安装…</string>
@@ -689,10 +691,6 @@
     <string name="trio_morph_toast_title">形变状态提示</string>
     <string name="trio_morph_toast_summary">形变在展开与收起之间切换时弹出提示，仅用于诊断。</string>
     <!-- Live traffic triangles on the Wi-Fi arcs and the signal dots. -->
-    <string name="traffic_arrows_title">Wi-Fi 上下行箭头</string>
-    <string name="traffic_arrows_summary">在 Wi-Fi 弧上叠加实时上行/下行三角箭头，空闲时不显示。</string>
-    <string name="mobile_traffic_arrows_title">流量上下行箭头</string>
-    <string name="mobile_traffic_arrows_summary">在蜂窝信号点上叠加实时上行/下行三角箭头，由 modem 的数据活动状态驱动。</string>
     <!-- Charge fill breathing while the charger is attached. -->
     <string name="trio_charge_breath_title">充电呼吸</string>
     <string name="trio_charge_breath_summary">充电时电量填充在当前电量与 +6% 之间缓慢呼吸，闪电随之缩放。</string>

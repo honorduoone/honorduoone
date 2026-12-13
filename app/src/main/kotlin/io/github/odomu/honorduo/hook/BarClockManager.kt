@@ -110,6 +110,7 @@ internal object BarClockManager {
 
     fun install(module: XposedModule, clockClass: Class<*>): Int {
         sClockClass = clockClass
+        seedStatus()
         val measure = clockMethod(clockClass, "onMeasure", 2)
         val draw = clockMethod(clockClass, "onDraw", 1)
         sSetMeasuredDimension = Refl.method(
@@ -220,6 +221,11 @@ internal object BarClockManager {
             result
         }
         return count
+    }
+
+    /** 供诊断页确认「时钟接管有没有跑起来」：先写一条未挂载的底，sync 后再更新。 */
+    fun seedStatus() {
+        HookReport.setStatus("clock", "mounted=0 caption=off")
     }
 
     /**
@@ -373,7 +379,19 @@ internal object BarClockManager {
             sClocks.remove(native)
         }
         if (sClocks.isEmpty()) restoreOverflow()
+        reportClockStatus(a)
         scheduleTick()
+    }
+
+    /** 诊断页的一行：挂载了几颗原生时钟、附加行此刻是否在画。 */
+    private fun reportClockStatus(a: TrioAppearance) {
+        val mounted = sClocks.keys.count { it.isAttachedToWindow }
+        val caption = a.enabled && !StatusBarRowManager.suppressed && !a.barClockHidden &&
+            a.drawsBarClock() && !(a.glyph && a.hidesStatusClock())
+        HookReport.setStatus(
+            "clock",
+            "mounted=$mounted caption=${if (caption) "on" else "off"}",
+        )
     }
 
     fun onScreenStateChanged(screenOn: Boolean) {
@@ -499,6 +517,9 @@ internal object BarClockManager {
         /** 时间自身的水平位移（px）。只挪绘制，不改布局、不改字号。 */
         private var timeDx = 0f
 
+        /** 附加行（日期/星期/农历/天气）整行的水平位移（px）。时间行不受影响。 */
+        private var captionDx = 0f
+
         private var captionSize = 0f
         private var captionLine = 0f
         private var captionWidth = 0f
@@ -571,6 +592,7 @@ internal object BarClockManager {
             val lunarGap = a.clockLunarGap * density
             val rowGap = a.clockRowGap * density
             val timeDx = a.clockTimeOffsetX * density
+            val captionDx = a.clockTopOffsetX * density
             if (this.baseSize == baseSize && this.date == date && this.weekday == weekday &&
                 this.lunar == lunar && this.weatherCondition == condition &&
                 this.weatherTemp == temp && this.weatherStyle == style &&
@@ -579,7 +601,8 @@ internal object BarClockManager {
                 this.lunarColor == lunarColor && this.weatherColor == weatherColor &&
                 this.hostTypeface === face && this.hostScaleX == scaleX &&
                 this.hostLetterSpacing == spacing && this.lunarGap == lunarGap &&
-                this.rowGap == rowGap && this.timeDx == timeDx
+                this.rowGap == rowGap && this.timeDx == timeDx &&
+                this.captionDx == captionDx
             ) {
                 return false
             }
@@ -602,6 +625,7 @@ internal object BarClockManager {
             this.lunarGap = lunarGap
             this.rowGap = rowGap
             this.timeDx = timeDx
+            this.captionDx = captionDx
             return true
         }
 
@@ -816,8 +840,13 @@ internal object BarClockManager {
             val innerW = (native.width - padH).toFloat()
             // 附加行比时间宽时向右溢出：起点固定在时间行的左缘，只往右画，不再
             // 两侧对称外扩，也就不会把字压到屏幕左缘外或盖到时间左侧的留白上。
-            val centered = native.compoundPaddingLeft + (innerW - rowW) / 2f + timeDx
-            var x = if (rowW > innerW) native.compoundPaddingLeft + timeDx else centered
+            //
+            // 「时间水平位置」只移动原生时间那一行：附加行按原生基准排，不随 [timeDx]
+            // 平移；附加行自己的水平位移来自「上层偏移」([captionDx])，整行一起走，
+            // 居中与右溢规则仍以时间所在的盒子为准。
+            val centered = native.compoundPaddingLeft + (innerW - rowW) / 2f
+            var x = if (rowW > innerW) native.compoundPaddingLeft.toFloat() else centered
+            x += captionDx
 
             if (dtW > 0f) {
                 paint.color = dtDrawColor
