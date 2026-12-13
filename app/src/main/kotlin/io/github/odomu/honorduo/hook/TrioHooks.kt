@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
+import io.github.odomu.honorduo.model.RomGen
 import io.github.odomu.honorduo.model.TrioConfig
 import io.github.odomu.honorduo.model.TrioState
 import java.lang.reflect.Method
@@ -50,6 +51,9 @@ internal object TrioHooks {
 
     fun install(module: XposedModule, cl: ClassLoader) {
         sModule = module
+        // 先判代：后面的 hook 签名与取色链路都按代路由。判定只做一次并缓存。
+        RomGen.attach(cl)
+        RomGen.gen()
         // 诊断快照在这之后采集：hook 安装结果、堆叠探测、本轮日志都会写进
         // 远端偏好，设置页的「诊断信息」直接读它。
         HookReport.attach(module)
@@ -250,8 +254,7 @@ internal object TrioHooks {
         }
     }
 
-    fun methodNamed(c: Class<*>?, name: String, arity: Int): Method? {
-        val found = if (c == null) {
+    fun methodNamed(c: Class<*>?, name: String, arity: Int): Method? {        val found = if (c == null) {
             null
         } else {
             try {
@@ -266,8 +269,107 @@ internal object TrioHooks {
         return found
     }
 
-    fun log(module: XposedModule, msg: String) {
-        HookReport.appendLog(msg)
+    /**
+     * 一个候选签名：`label` 只用于日志与诊断页，`find` 负责真正取方法。
+     *
+     * MagicOS 10 与 11 在同一处换了方法签名甚至换了类，单签名匹配必然有一代找不到。
+     * 顺序固定为「先 OS11 现有签名、再 OS10 签名」，[hookAny] 逐个尝试。
+     */
+    class Sig(val label: String, val find: () -> Method?) {
+        /**
+         * 这个候选专用的回调；为空时用 [hookAny] 的默认回调。
+         *
+         * 参数语义随签名一起变的 hook（例如胶囊 5 参数版与避让控制器 6 参数版）需要
+         * 各自解释参数，但仍然是同一个 hook id、同一次「全失败才 skip」。
+         */
+        var own: XposedInterface.Hooker? = null
+    }
+
+    /** 按声明类 + 方法名 + 精确参数类型匹配。 */
+    fun sig(c: Class<*>?, name: String, vararg types: Class<*>): Sig {
+        val label = buildString {
+            append(c?.simpleName ?: "?").append('#').append(name).append('(')
+            append(types.joinToString(",") { it.simpleName })
+            append(')')
+        }
+        return Sig(label) {
+            c?.declaredMethods?.firstOrNull { m ->
+                m.name == name && m.parameterTypes.size == types.size &&
+                    m.parameterTypes.indices.all { m.parameterTypes[it] == types[it] }
+            }?.also { it.isAccessible = true }
+        }
+    }
+
+    /** 只按参数个数匹配：参数类型在各代 ROM 上换了包名/类名（如 HwImageView）时用。 */
+    fun sigArity(c: Class<*>?, name: String, arity: Int): Sig {
+        val label = "${c?.simpleName ?: "?"}#$name($arity 个参数)"
+        return Sig(label) {
+            c?.declaredMethods?.firstOrNull { it.name == name && it.parameterTypes.size == arity }
+                ?.also { it.isAccessible = true }
+        }
+    }
+
+    /**
+     * 多签名匹配：按顺序尝试 [sigs]，第一个命中即挂上；全部失败才记一条 skip，
+     * 并把试过的每个签名写进原因，下次看日志就知道这一代 ROM 换成了什么。
+     *
+     * 顺序约定：调用方把 OS11 的现有签名排在前面，OS10 的兼容签名排在后面，
+     * 因此在 OS11 上「第一个候选就命中」，行为与只有单签名时完全一致。
+     */
+    /**
+     * 按 ROM 代次选择签名集合：[os11] 只给 11，[os10] 只给 10。
+     *
+     * [RomGen.Gen.UNKNOWN] 时把两组按「11 先、10 后」拼起来，等价于引入判定之前的
+     * 逐个尝试行为，所以判定失败也不会让已有设备变差。
+     */
+    fun hookGen(
+        module: XposedModule,
+        id: String,
+        os11: Array<Sig>,
+        os10: Array<Sig>,
+        hooker: XposedInterface.Hooker,
+    ): Int {
+        val sigs = when (RomGen.gen()) {
+            RomGen.Gen.OS11 -> os11
+            RomGen.Gen.OS10 -> os10
+            RomGen.Gen.UNKNOWN -> os11 + os10
+        }
+        return hookAny(module, id, *sigs, hooker = hooker)
+    }
+
+    fun hookAny(
+        module: XposedModule,
+        id: String,
+        vararg sigs: Sig,
+        hooker: XposedInterface.Hooker,
+    ): Int {
+        val tried = ArrayList<String>(sigs.size)
+        for (sig in sigs) {
+            val m = try {
+                sig.find()
+            } catch (_: Throwable) {
+                null
+            }
+            if (m == null) {
+                tried += "✗ ${sig.label}"
+                continue
+            }
+            if (hook(module, m, id, sig.own ?: hooker) > 0) {
+                if (tried.isNotEmpty()) {
+                    log(module, "hit $id: ${sig.label}（先试过：${tried.joinToString("，")}）")
+                }
+                return 1
+            }
+            // 方法找到了但挂不上：hook() 已经记过失败原因，不再继续试下一个。
+            return 0
+        }
+        val reason = "所有签名都不匹配：" + tried.joinToString("；")
+        log(module, "skip $id: $reason")
+        HookReport.record(id, "", false, reason)
+        return 0
+    }
+
+    fun log(module: XposedModule, msg: String) {        HookReport.appendLog(msg)
         try {
             module.log(LOG_INFO, TAG, msg)
         } catch (ignored: Throwable) {

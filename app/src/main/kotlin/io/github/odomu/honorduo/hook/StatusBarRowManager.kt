@@ -144,15 +144,38 @@ internal object StatusBarRowManager {
     /** Registers (or refreshes) the row for a `HwSystemIcons` instance. */
     fun register(row: ViewGroup) {
         if (find(row) != null) return
-        val battery = idView(row, "battery") ?: return
-        val parent = battery.parent as? ViewGroup ?: return
+        val battery = idView(row, "battery")
+        if (battery == null) {
+            // OS10 上如果这条行没被认出来，后面的自绘字形根本不会跑：先把这件事记进日志。
+            TrioHooks.log(
+                TrioHooks.LOG_ERROR,
+                "row register: 找不到 battery 视图（${row.javaClass.name}）",
+            )
+            return
+        }
+        val parent = battery.parent as? ViewGroup
+        if (parent == null) {
+            TrioHooks.log(TrioHooks.LOG_ERROR, "row register: battery 没有父容器")
+            return
+        }
         val created = Row(row, parent, battery, TrioState(battery))
         synchronized(ROWS) { ROWS.add(created) }
+        TrioHooks.log(
+            TrioHooks.LOG_INFO,
+            "row register: battery=${battery.javaClass.name} container=${parent.javaClass.simpleName}",
+        )
         row.post { syncRow(created, true) }
     }
 
-    fun drop(row: ViewGroup) {
-        synchronized(ROWS) {
+    /**
+     * 已注册的第一条状态栏行。
+     *
+     * MagicOS 10 把胶囊边界从 `HwSystemIcons.setCapsuleArea` 挪到了两个避让控制器，
+     * 那两个回调里拿不到 ViewGroup，只能回到已注册的行上做避让计算。
+     */
+    fun firstRowView(): ViewGroup? = synchronized(ROWS) { ROWS.firstOrNull()?.row }
+
+    fun drop(row: ViewGroup) {        synchronized(ROWS) {
             for (i in ROWS.indices.reversed()) {
                 if (ROWS[i].row === row) {
                     val r = ROWS.removeAt(i)

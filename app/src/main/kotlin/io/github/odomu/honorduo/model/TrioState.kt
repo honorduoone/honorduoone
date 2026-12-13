@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
@@ -34,6 +35,7 @@ import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.view.View
+import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import io.github.odomu.honorduo.hook.BatteryPresence
 import io.github.odomu.honorduo.hook.ClockTicker
@@ -44,8 +46,10 @@ import io.github.odomu.honorduo.hook.ScreenStateTracker
 import io.github.odomu.honorduo.hook.TrioHooks
 import io.github.odomu.honorduo.hook.WifiPresence
 import io.github.odomu.honorduo.hook.WeatherManager
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -86,6 +90,9 @@ internal class TrioState(val host: View) {
     /** The ink this host's glyph is drawn with, resolved in [refresh]. */
     @JvmField
     var ink = 0
+
+    /** 第一次绘制是否已经记过日志（每行一次）。 */
+    private var inkDrawn = false
 
     @JvmField
     var wifiLevel = -1
@@ -252,39 +259,233 @@ internal class TrioState(val host: View) {
      * border happened to be repainted.
      */
     private fun resolveInk(): Int {
-        var tint = Refl.getInt(hostTint, host, 0)
-        if (tint == 0) {
-            val border = Refl.get(hostBorder, host)
-            if (border != null) {
-                if (borderInk == null) borderInk = Refl.field(border.javaClass, "mDefaultColor")
-                tint = Refl.getInt(borderInk, border, 0)
+        // OS11 的 mTintColor 命中即返回：LightBarController、边框实况、TintUtil、时钟墨色、
+        // 深色模式这五级一个都不执行，取值路径与加这些兜底之前完全相同。
+        val field = Refl.getInt(hostTint, host, 0)
+        if (field != 0) {
+            var tint = field
+            if (TrioConfig.get().magicos10Invert) {
+                val a = tint and 0xFF000000.toInt()
+                tint = a or (tint.inv() and 0x00FFFFFF)
             }
+            noteInk(tint, if (TrioConfig.get().magicos10Invert) "inverted" else "resolved",
+                field, 0, null, -1, 0, 0, 0, 0)
+            sLastInkTint = tint
+            return tint
         }
-        if (tint == 0) {
-            tint = if (nightMode()) WHITE else DEFAULT_FOREGROUND
-        }
+        // 以下是 OS10 路径：逐级都取一次并全部记进日志，真机上一眼能看出是哪一级给的白色。
+        val lb = lightBarInk()
+        val darkIcon = sLastDarkIcon
+        val type = readTintType()
+        val mapped = typeInk(type)
+        val util = tintUtilInk()
+        val border = borderInk()
+        val clock = io.github.odomu.honorduo.hook.BarClockManager.nativeInk()
+        val guessed = if (nightMode()) WHITE else DEFAULT_FOREGROUND
+
+        // 顺序：mTintColor（OS11 首选，命中即止）→ LightBarController → 边框实况 tint →
+        // TintUtil 现算 → 时钟墨色 → 深色模式。
+        //
+        // 真机日志（OS10, AAK-AN00）证明：`util` 恒为 0xf2ffffff（ROM 的默认白调色板），
+        // 而边框 tint 会随壁纸下发 `0xb2000000`（70% 黑）/ `0xffffffff`，是唯一反映
+        // 深浅的实况值。所以边框必须排在 TintUtil 之前，否则永远被白色抢先。
+        var tint = field
+        if (tint == 0) tint = lb
+        if (tint == 0) tint = border
+        if (tint == 0) tint = util
+        if (tint == 0) tint = clock
+        if (tint == 0) tint = guessed
         // MagicOS 10 反色兼容：部分 ROM 对状态栏系统图标做反色处理，自绘字形需跟随反色，
         // 否则颜色与原生图标相反。仅反 RGB，保留 alpha。
         if (TrioConfig.get().magicos10Invert) {
             val a = tint and 0xFF000000.toInt()
             tint = a or (tint.inv() and 0x00FFFFFF)
         }
-        noteInk(tint, if (TrioConfig.get().magicos10Invert) "inverted" else "resolved")
+        noteInk(
+            tint,
+            if (TrioConfig.get().magicos10Invert) "inverted" else "resolved",
+            field, lb, darkIcon, type, mapped, util, border, clock,
+        )
         sLastInkTint = tint
         return tint
     }
 
+    /**
+     * 状态栏内容的「图标明暗类型」：OS10 的 `HwStatusbarContents.mTintType`。
+     *
+     * 先走 `TintUtil.getTintType(View)`（OS10 独有，内部向上找 HwStatusbarContents），
+     * 找不到就沿父链读同名字段。返回 -1 表示两代都拿不到（OS11 已删掉这一层）。
+     */
+    private fun readTintType(): Int {
+        if (!tintTypeResolved) {
+            tintTypeResolved = true
+            val loader = host.javaClass.classLoader
+            val util = loader?.let { Refl.cls("com.android.systemui.tint.TintUtil", it) }
+            tintTypeGetter = util?.let { Refl.method(it, "getTintType", View::class.java) }
+            if (tintTypeGetter == null) {
+                var v: View? = host
+                var depth = 0
+                while (v != null && depth++ < 8) {
+                    val f = Refl.field(v.javaClass, "mTintType")
+                    if (f != null) {
+                        tintTypeField = f
+                        break
+                    }
+                    v = v.parent as? View
+                }
+            }
+        }
+        tintTypeGetter?.let { m ->
+            return (runCatching { m.invoke(null, host) }.getOrNull() as? Number)?.toInt() ?: -1
+        }
+        val f = tintTypeField ?: return -1
+        var v: View? = host
+        var depth = 0
+        while (v != null && depth++ < 8) {
+            if (f.declaringClass.isInstance(v)) return Refl.getInt(f, v, -1)
+            v = v.parent as? View
+        }
+        return -1
+    }
+
+    /**
+     * 明暗类型 → 前景色。
+     *
+     * 报告里 OS10 的 `TintUtil.ICONS_COLOR` 是 `1..4 → 0xF2FFFFFF`、`5 → 0xFFFFFFFF`——
+     * 全表都是白色，只描述默认白图标的透明度，并不区分「深色图标 / 浅色图标」。真机上
+     * `getDefaultTintColor` 也印证了这一点（浅色壁纸仍然返回白）。因此这里不做猜测：
+     * 类型值只进日志，交给下一级的实况 tint（边框下发的 tint list）决定深浅。
+     */
+    private fun typeInk(type: Int): Int = 0
+
+    /**
+     * OS10 的现算取色：`TintUtil.getDefaultTintColor(View)`。
+     *
+     * 该方法只在 OS10 存在（OS11 改成了按 `HnStatusBarType` 取），所以在这里取不到
+     * 方法就返回 0，OS11 的取色顺序与改动前完全一致。
+     */
+    private fun tintUtilInk(): Int {
+        val loader = host.javaClass.classLoader ?: return 0
+        val c = Refl.cls("com.android.systemui.tint.TintUtil", loader) ?: return 0
+        val m = tintUtilColor ?: Refl.method(c, "getDefaultTintColor", View::class.java) ?: return 0
+        tintUtilColor = m
+        return (runCatching { m.invoke(null, host) }.getOrNull() as? Number)?.toInt() ?: 0
+    }
+
+    /**
+     * 边框子 View **当前实际生效**的 tint。
+     *
+     * OS10 的边框是 `TintImageView`，它的 `setImageTintList` 不更新 `mDefaultColor`，
+     * 那个字段一直停在初值 `0xF2FFFFFF`（91% 白）——这就是「浅色壁纸下胶囊仍是白」的
+     * 直接原因。先读 tint list（ROM 真正下发给图标的颜色），再退回 `mDefaultColor`。
+     */
+    private fun borderInk(): Int {
+        val border = Refl.get(hostBorder, host) ?: return 0
+        val applied = runCatching {
+            (border as? ImageView)?.imageTintList?.defaultColor ?: 0
+        }.getOrDefault(0)
+        if (applied != 0) return applied
+        if (borderInk == null) borderInk = Refl.field(border.javaClass, "mDefaultColor")
+        return Refl.getInt(borderInk, border, 0)
+    }
+
+    /**
+     * 系统自己的图标 tint：`LightBarController.mIconTint`（ColorStateList）。
+     *
+     * 这是 ROM 真正下发给状态栏图标的那一支：浅色背景时它是黑色、深色背景时是白色，
+     * 比 `TintUtil` / `mTintType` / 系统深色模式都可靠。控制器不是单例，按「静态
+     * getInstance → 静态字段 → 视图链上同类型字段」的顺序找一次并缓存。
+     */
+    private fun lightBarInk(): Int {
+        val c = lightBarClass() ?: return 0
+        val controller = lightBarController(c) ?: return 0
+        if (!lightBarIconTintResolved) {
+            lightBarIconTintResolved = true
+            lightBarIconTint = Refl.field(c, "mIconTint")
+            darkIconField = Refl.field(c, "mDarkIcon") ?: Refl.field(c, "mIsDark")
+        }
+        sLastDarkIcon = darkIconField?.let { Refl.get(it, controller) as? Boolean }
+        val list = lightBarIconTint?.let { Refl.get(it, controller) as? ColorStateList } ?: return 0
+        return list.defaultColor
+    }
+
+    private fun lightBarClass(): Class<*>? = Refl.cls(
+        "com.android.systemui.statusbar.phone.LightBarController",
+        host.javaClass.classLoader ?: return null,
+    )
+
+    private fun lightBarController(c: Class<*>): Any? {
+        lightBarCtl?.get()?.let { return it }
+        if (!lightBarAccessorResolved) {
+            lightBarAccessorResolved = true
+            for (name in arrayOf("getInstance", "get", "getLightBarController")) {
+                val m = Refl.method(c, name) ?: continue
+                if (m.parameterCount == 0 && Modifier.isStatic(m.modifiers)) {
+                    lightBarGet = m
+                    break
+                }
+            }
+            if (lightBarGet == null) {
+                lightBarStatic = c.declaredFields.firstOrNull {
+                    it.type == c && Modifier.isStatic(it.modifiers)
+                }?.also { it.isAccessible = true }
+            }
+        }
+        val found = lightBarGet?.let { m -> runCatching { m.invoke(null) }.getOrNull() }
+            ?: lightBarStatic?.let { f -> runCatching { f.get(null) }.getOrNull() }
+            ?: lightBarFromViewTree(c)
+        if (found != null) lightBarCtl = WeakReference(found)
+        return found
+    }
+
+    /** 控制器常常挂在某个视图/控制器字段上：沿状态栏内容视图的父链找同类型字段。 */
+    private fun lightBarFromViewTree(c: Class<*>): Any? {
+        var v: View? = io.github.odomu.honorduo.hook.StatusBarIconManager.contentsViewGroup ?: return null
+        var depth = 0
+        while (v != null && depth++ < 10) {
+            val f = v.javaClass.declaredFields.firstOrNull { it.type == c }
+            if (f != null) {
+                f.isAccessible = true
+                runCatching { f.get(v) }.getOrNull()?.let { return it }
+            }
+            v = v.parent as? View
+        }
+        return null
+    }
+
     /** Records the resolved ink once per change, so a device log can be read off. */
-    private fun noteInk(resolved: Int, source: String) {
-        if (!TrioHooks.debugLog()) return
-        val note = "ink: $source -> ${Integer.toHexString(resolved)}"
+    private fun noteInk(
+        resolved: Int,
+        source: String,
+        tint: Int,
+        lb: Int,
+        darkIcon: Boolean?,
+        type: Int,
+        mapped: Int,
+        util: Int,
+        border: Int,
+        clock: Int,
+    ) {
+        val note = "ink: tint=${hex(tint)} lb=${hex(lb)} darkIcon=$darkIcon tintType=$type " +
+            "map=${hex(mapped)} util=${hex(util)} border=${hex(border)} clock=${hex(clock)} " +
+            "-> $source ${hex(resolved)}"
         if (note == sLastInk) return
         sLastInk = note
         TrioHooks.log(TrioHooks.LOG_INFO, note)
     }
 
+    private fun hex(value: Int): String = "0x" + Integer.toHexString(value)
+
     /** The plain icon colour: what MagicOS would paint the battery icon in. */
-    fun foreground(): Int = if (ink != 0) ink else DEFAULT_FOREGROUND
+    fun foreground(): Int {
+        // 第一次真正绘制时记一行：这行日志出现在 LSPosed 日志里，就说明 OS10 上
+        // 这条电池行的自绘路径确实跑到了；不出现则问题在「没接管」，不在取色。
+        if (!inkDrawn) {
+            inkDrawn = true
+            TrioHooks.log(TrioHooks.LOG_INFO, "ink: first draw ink=${hex(ink)}")
+        }
+        return if (ink != 0) ink else DEFAULT_FOREGROUND
+    }
 
     private fun nightMode(): Boolean {
         val context = appContext() ?: return false
@@ -712,6 +913,24 @@ internal class TrioState(val host: View) {
         private var hostTint: Field? = null
         private var hostBorder: Field? = null
         private var borderInk: Field? = null
+
+        /** OS10 的 `TintUtil.getDefaultTintColor(View)`；OS11 上找不到，保持为空。 */
+        private var tintUtilColor: Method? = null
+
+        /** OS10 的 `TintUtil.getTintType(View)` 与 `mTintType` 字段，只查一次。 */
+        private var tintTypeGetter: Method? = null
+        private var tintTypeField: Field? = null
+        private var tintTypeResolved = false
+
+        /** 系统图标 tint 的来源：LightBarController 实例与它的 `mIconTint`。 */
+        private var lightBarCtl: WeakReference<Any>? = null
+        private var lightBarGet: Method? = null
+        private var lightBarStatic: Field? = null
+        private var lightBarAccessorResolved = false
+        private var lightBarIconTint: Field? = null
+        private var lightBarIconTintResolved = false
+        private var darkIconField: Field? = null
+        private var sLastDarkIcon: Boolean? = null
         private var hostFieldsReady = false
 
         /**

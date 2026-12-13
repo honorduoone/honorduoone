@@ -562,7 +562,7 @@
     <string name="welcome_once">仅关闭一次</string>
 
     <string name="changelog_title">更新日志</string>
-    <string name="changelog_summary">以已发布的 1.1.21 为基准，重启作用域后生效。</string>
+    <string name="changelog_summary">以已发布的 1.1.22 为基准，重启作用域后生效。</string>
     <string name="changelog_restart">重启作用域</string>
     <string name="changelog_later">不再提示</string>
 
@@ -575,10 +575,13 @@
     <string name="diag_copy">复制全部</string>
     <string name="diag_copy_summary">把整份诊断信息写入剪贴板，可直接粘到聊天窗口。</string>
     <string name="diag_copy_done">诊断信息已复制到剪贴板</string>
-    <string name="diag_export">导出为文本</string>
-    <string name="diag_export_summary">保存为 .txt 文件，方便随问题一起发出。</string>
-    <string name="diag_export_done">诊断信息已导出</string>
-    <string name="diag_export_failed">导出失败</string>
+    <string name="diag_export">导出日志包</string>
+    <string name="diag_export_summary">打包成 zip（诊断信息 + 模块日志 + logcat 片段），保存位置由你选择。</string>
+    <string name="diag_export_done">已导出 %1$s，保存在你选择的目录</string>
+    <string name="diag_export_failed">导出失败：没有拿到写入权限或所选目录不可写</string>
+    <string name="diag_share_title">分享日志包</string>
+    <string name="diag_share_summary">生成 zip 后直接打开系统分享面板。</string>
+    <string name="diag_share_failed">分享失败：日志包没能生成</string>
     <string name="diag_refresh">重新读取</string>
     <string name="diag_refresh_summary">重新读取 SystemUI 进程写下的快照与当前状态。</string>
     <string name="diag_section_device">设备与系统</string>

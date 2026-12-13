@@ -310,6 +310,22 @@ internal object BarClockManager {
         sClocks.getOrPut(clock) { BarClockRenderer() }
     }
 
+    /**
+     * 原生时钟此刻的文字颜色，即这条状态栏的「墨色」。
+     *
+     * 电池那条取色链（`mTintColor` → 边框 `mDefaultColor`）在 MagicOS 10 上整条断掉
+     * 时，这是仍然有效的同源读数：时钟就在同一条栏里，反色时和图标一起变色。0 表示
+     * 还没拿到时钟。
+     */
+    fun nativeInk(): Int {
+        val clock = sClocks.keys.firstOrNull { it.isAttachedToWindow } ?: return 0
+        return try {
+            clock.currentTextColor
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
     fun sync(a: TrioAppearance = TrioConfig.appearance()) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Handler(Looper.getMainLooper()).post { sync(a) }

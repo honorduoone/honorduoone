@@ -105,6 +105,16 @@ internal object HookReport {
     private var lastFlushAt = 0L
     private var flushQueued = false
     private var urgentFlushQueued = false
+    private var retryScheduled = false
+
+    /** 首次成功落盘是否已经记过日志，避免每次刷新都刷屏。 */
+    private var wroteOnce = false
+
+    /** 最近一次写盘失败的原因；写不进去时设置页读不到，所以同时进模块日志。 */
+    private var lastWriteError: String? = null
+
+    /** 安装结束后补写快照的延迟：足够让远端偏好就绪，又不至于让用户等太久。 */
+    private const val RETRY_DELAY_MS = 5_000L
 
     private val worker by lazy {
         Executors.newSingleThreadExecutor { r ->
@@ -256,12 +266,19 @@ internal object HookReport {
         maybeFlush()
     }
 
-    /** 安装流程结束：无视节流，立刻落一次盘。 */
+    /** 安装流程结束：无视节流，立刻落一次盘；5 秒后再补一次。 */
     fun finish() {
         if (module == null) return
         worker.execute {
             runCatching { flushNow() }
         }
+        // 部分 ROM 上刚注入时远端偏好还不可用（写盘静默失败），第一次落盘会丢。
+        // 进程刚启动时没有别的写盘来源，这里补一次，保证快照不会整份缺席。
+        if (retryScheduled) return
+        retryScheduled = true
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            worker.execute { runCatching { flushNow() } }
+        }, RETRY_DELAY_MS)
     }
 
     private fun maybeFlush() {
@@ -325,6 +342,20 @@ internal object HookReport {
                 putString(KEY_STATUS, statusText)
                 putString(KEY_HOOK_SUMMARY, hookSummary)
             }.commit()
+        }.onSuccess {
+            // 第一次成功落盘留一行：诊断页与 LSPosed 日志都能确认通道是通的。
+            if (!wroteOnce) {
+                wroteOnce = true
+                TrioHooks.log(TrioHooks.LOG_INFO, "snapshot written, hooks=${hookLines.lineSequence().count()}")
+            }
+        }.onFailure {
+            // 远端偏好失败以前完全静默，诊断页只会显示「全员为空」，看不出是哪一级
+            // 断的；打进模块日志后，LSPosed 日志包里直接能看到异常类型。
+            val detail = "${it.javaClass.simpleName}: ${it.message}"
+            if (detail != lastWriteError) {
+                lastWriteError = detail
+                TrioHooks.log(TrioHooks.LOG_ERROR, "snapshot write failed: $detail")
+            }
         }
     }
 }

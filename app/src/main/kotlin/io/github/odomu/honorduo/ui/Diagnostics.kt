@@ -19,6 +19,7 @@ import io.github.libxposed.service.XposedService
 import io.github.odomu.honorduo.BuildConfig
 import io.github.odomu.honorduo.R
 import io.github.odomu.honorduo.hook.HookReport
+import io.github.odomu.honorduo.model.RomGen
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.text.SimpleDateFormat
@@ -40,6 +41,8 @@ internal data class DiagnosticsData(
     val stacked: List<String>,
     val logs: List<String>,
     val generatedAt: Long,
+    /** SystemUI 进程号；快照没写入、服务也没连上时为空。导出包用它抓 logcat。 */
+    val systemUiPid: Int? = null,
 )
 
 /**
@@ -138,6 +141,7 @@ internal class ModuleDiagnostics(
             stacked = snapshot[HookReport.KEY_STACKED].toLines(),
             logs = snapshot[HookReport.KEY_LOGS].toLines(),
             generatedAt = System.currentTimeMillis(),
+            systemUiPid = systemUi?.pid ?: snapshot[HookReport.KEY_PID]?.toIntOrNull(),
         )
     }
 
@@ -357,24 +361,10 @@ internal class ModuleDiagnostics(
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
 
     private fun magicOs(): String? {
-        // Honor 不同 MagicOS 版本的属性名不一致，按新旧顺序取第一个有值的。
-        val keys = arrayOf(
-            "ro.build.version.magic",
-            "ro.build.version.magicos",
-            "ro.build.version.emui",
-            "ro.build.display.id",
-        )
-        for (key in keys) {
-            val v = systemProp(key)
-            if (!v.isNullOrBlank()) return v
-        }
-        return null
+        // 与 RomGen 的代数判定同源：诊断页显示的就是决定走 OS10/OS11 路线时读的那个值，
+        // 两处不会再出现「诊断说 10、模块按 11 跑」这种对不上的情况。
+        return RomGen.magicVersion()
     }
-
-    private fun systemProp(key: String): String? = runCatching {
-        val c = Class.forName("android.os.SystemProperties")
-        c.getMethod("get", String::class.java).invoke(null, key) as? String
-    }.getOrNull()
 
     private fun systemUiVersion(): String = runCatching {
         val info = context.packageManager.getPackageInfo(SYSTEMUI, 0)

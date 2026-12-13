@@ -97,8 +97,8 @@ android {
         // 不再闪烁；「上下间距」下限放宽到 -10dp；搜索修正尺寸行的跳转目标。
         // 1.1.22（183）：新增「时间水平位置」（-200~200dp，只平移绘制）；设置页
         // 预览跟随设置文件实时刷新，预览里的日期/星期/农历按各自快照发布。
-        versionCode = tagVersionCode ?: 183
-        versionName = tagVersionName ?: "1.1.22"
+        versionCode = tagVersionCode ?: 184
+        versionName = tagVersionName ?: "1.1.23"
 
         buildConfigField("String", "REPO_SLUG", "\"$repoSlug\"")
     }

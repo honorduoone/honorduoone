@@ -26,6 +26,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -465,10 +466,11 @@ fun SettingsScreen(repository: SettingsRepository) {
     // 写下的 prefs 文件，都不进日常路径。
     val diagContext = LocalContext.current
     val diagnostics = remember(diagContext, service) { ModuleDiagnostics(diagContext, service) }
-    var diagExportText by remember { mutableStateOf<String?>(null) }
+    var diagExportName by remember { mutableStateOf(DiagnosticsBundle.fileName()) }
+    var pendingBundle by remember { mutableStateOf<ByteArray?>(null) }
     val diagCopyDone = stringResource(R.string.diag_copy_done)
-    val diagExportDone = stringResource(R.string.diag_export_done)
     val diagExportFailed = stringResource(R.string.diag_export_failed)
+    val diagShareFailed = stringResource(R.string.diag_share_failed)
 
     LaunchedEffect(diagnosticsOpen, diagnostics) {
         if (diagnosticsOpen) {
@@ -476,18 +478,19 @@ fun SettingsScreen(repository: SettingsRepository) {
         }
     }
 
+    // 日志包用 SAF 让用户自己挑目录：写死路径在分区存储下必失败，这也是之前
+    // 「点了没反应」的来源（失败时只是没有可见的落点，而不是弹了错）。
     val diagExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain"),
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val text = diagExportText
-        diagExportText = null
+        val bytes = pendingBundle
+        pendingBundle = null
+        if (uri == null || bytes == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                diagContext.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(text.orEmpty().toByteArray(Charsets.UTF_8))
-                }
-                showMessage(diagExportDone)
+                diagContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("no output stream for $uri")
+                showMessage(diagContext.getString(R.string.diag_export_done, diagExportName))
             }.onFailure {
                 showMessage(diagExportFailed)
             }
@@ -505,8 +508,38 @@ fun SettingsScreen(repository: SettingsRepository) {
     val exportDiagnostics: () -> Unit = {
         scope.launch {
             val data = diagnosticsData ?: withContext(Dispatchers.IO) { diagnostics.collect() }
-            diagExportText = withContext(Dispatchers.IO) { diagnostics.exportText(data) }
-            diagExportLauncher.launch("honorduo-diagnostics.txt")
+            val bytes = withContext(Dispatchers.IO) { DiagnosticsBundle.build(diagnostics, data) }
+            diagExportName = DiagnosticsBundle.fileName()
+            pendingBundle = bytes
+            diagExportLauncher.launch(diagExportName)
+        }
+    }
+    val shareDiagnostics: () -> Unit = {
+        scope.launch {
+            runCatching {
+                val data = diagnosticsData ?: withContext(Dispatchers.IO) { diagnostics.collect() }
+                val name = DiagnosticsBundle.fileName()
+                val bytes = withContext(Dispatchers.IO) { DiagnosticsBundle.build(diagnostics, data) }
+                val file = withContext(Dispatchers.IO) {
+                    DiagnosticsBundle.writeToCache(diagContext, bytes, name)
+                }
+                val uri = FileProvider.getUriForFile(
+                    diagContext,
+                    "${diagContext.packageName}.fileprovider",
+                    file,
+                )
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, name)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                diagContext.startActivity(
+                    Intent.createChooser(send, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure {
+                showMessage(diagShareFailed)
+            }
         }
     }
     val reloadDiagnostics: () -> Unit = {
@@ -701,6 +734,7 @@ fun SettingsScreen(repository: SettingsRepository) {
                                         data = diagnosticsData,
                                         onCopy = copyDiagnostics,
                                         onExport = exportDiagnostics,
+                                        onShare = shareDiagnostics,
                                         onReload = reloadDiagnostics,
                                     )
                                 } else {

@@ -42,6 +42,7 @@ internal fun LazyListScope.diagnosticsTab(
     data: DiagnosticsData?,
     onCopy: () -> Unit,
     onExport: () -> Unit,
+    onShare: () -> Unit,
     onReload: () -> Unit,
 ) {
     item {
@@ -60,6 +61,12 @@ internal fun LazyListScope.diagnosticsTab(
                 summary = stringResource(R.string.diag_export_summary),
                 insideMargin = SettingsItemMargin,
                 onClick = onExport,
+            )
+            ArrowPreference(
+                title = stringResource(R.string.diag_share_title),
+                summary = stringResource(R.string.diag_share_summary),
+                insideMargin = SettingsItemMargin,
+                onClick = onShare,
             )
             ArrowPreference(
                 title = stringResource(R.string.diag_refresh),

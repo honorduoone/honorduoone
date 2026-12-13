@@ -130,9 +130,17 @@ internal object PanelExpansionHook {
             }
             result
         }
-        n += TrioHooks.hook(
-            module, TrioHooks.methodNamed(base, "collapse", 0),
+        // 收起面板：OS11 是 0 参数 `collapse()`（另一支实现是 3 参数），OS10 只有
+        // `(float,boolean)`。按代分开后 10 只试 2 参数——真机日志已命中它；
+        // UNKNOWN 仍按「0 → 3 → 2」逐个试，与引入判定之前一致。
+        n += TrioHooks.hookGen(
+            module,
             "honorduo-panel-collapse",
+            arrayOf(
+                TrioHooks.sigArity(base, "collapse", 0),
+                TrioHooks.sigArity(base, "collapse", 3),
+            ),
+            arrayOf(TrioHooks.sigArity(base, "collapse", 2)),
         ) { chain ->
             val result = chain.proceed()
             runCatching { onMorphProgress(0f, "collapse") }

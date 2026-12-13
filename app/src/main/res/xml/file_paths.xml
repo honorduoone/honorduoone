@@ -4,4 +4,5 @@
      release that swaps in a different file name. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="logs" path="logs/" />
 </paths>

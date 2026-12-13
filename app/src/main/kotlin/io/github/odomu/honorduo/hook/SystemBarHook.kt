@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.TextView
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.odomu.honorduo.model.Prefs
 import io.github.odomu.honorduo.model.TrioAppearance
@@ -139,7 +140,20 @@ internal object SystemBarHook {
 
         // Intercept the fixed icon width to drop the fixed horizontal padding,
         // letting the row pack its icons closer ("compact row").
-        n += TrioHooks.hook(module, TrioHooks.methodNamed(rowClass, "initIconWidth", 0), "honorduo-compact-row") { chain ->
+        //
+        // 顺序：先按老签名 0 参数找（只有老 ROM 才有），再按 OS10/OS11 实际的
+        // `static int initIconWidth(ViewGroup,int)` 找。两代这一处签名一致，所以
+        // 两代的集合相同，判定只影响日志里试过的清单。
+        val compactSigs = arrayOf(
+            TrioHooks.sigArity(rowClass, "initIconWidth", 0),
+            TrioHooks.sig(rowClass, "initIconWidth", ViewGroup::class.java, Int::class.java),
+        )
+        n += TrioHooks.hookGen(
+            module,
+            "honorduo-compact-row",
+            compactSigs,
+            compactSigs,
+        ) { chain ->
             val result = chain.proceed()
             if (!TrioConfig.appearance().trioCompactRow) {
                 result
@@ -148,7 +162,10 @@ internal object SystemBarHook {
                 if (orig <= 0) {
                     result
                 } else {
+                    // 静态版没有 this：容器（参数 0）的父级就是 HwSystemIcons 本身，
+                    // 老版仍从 thisObject 取，两条路径读到的是同一个实例。
                     val host = chain.thisObject as? View
+                        ?: runCatching { (chain.getArg(0) as? View)?.parent as? View }.getOrNull()
                     val pad = host?.let { h ->
                         Refl.field(h.javaClass, "mIconHorizontalPadding")
                             ?.let { f -> (Refl.get(f, h) as? Number)?.toInt()?.times(2) }
@@ -172,7 +189,51 @@ internal object SystemBarHook {
         }
 
         // Intercept dynamic capsule area notification boundaries (6-arg overload).
-        n += TrioHooks.hook(module, TrioHooks.methodNamed(rowClass, "setCapsuleArea", 6), "honorduo-capsule-area-6") { chain ->
+        //
+        // 6 参数版本从来没有出现在 `HwSystemIcons`（OS10/OS11 都是 5 参数）：它是两个
+        // 避让控制器的入口，参数是 (left, right, operateWidth, batteryNeedHideWidth,
+        // isRtl, isNeedDuration)。这里先保留老探测顺序，再按报告改挂控制器。
+        val capsuleAvoidHooker: XposedInterface.Hooker = { chain ->
+            val result = chain.proceed()
+            runCatching {
+                val left = (chain.getArg(0) as? Number)?.toInt() ?: 0
+                val right = (chain.getArg(1) as? Number)?.toInt() ?: 0
+                val row = StatusBarRowManager.firstRowView() ?: return@runCatching
+                StatusBarRowManager.handleCapsuleAvoidance(row, right > left && right > 0, right)
+            }
+            result
+        }
+        // 按代分开：11 只试 HwSystemIcons 的 6 参数（老探测），10 只试两个避让控制器
+        // （真机日志已命中前者）。UNKNOWN 仍是「行类 → 控制器 A → 控制器 B」的旧顺序。
+        val rowCapsuleSig = TrioHooks.sigArity(rowClass, "setCapsuleArea", 6).apply {
+            // 老 ROM 上若真有 6 参数版，参数语义仍是 (left, isShown, right, …)。
+            own = XposedInterface.Hooker { chain ->
+                val result = chain.proceed()
+                val self = chain.thisObject
+                if (self is ViewGroup) {
+                    val isShown = chain.getArg(1) as? Boolean ?: false
+                    val right = (chain.getArg(2) as? Number)?.toInt() ?: 0
+                    StatusBarRowManager.handleCapsuleAvoidance(self, isShown, right)
+                }
+                result
+            }
+        }
+        val avoidOne = TrioHooks.sigArity(
+            Refl.cls("com.android.systemui.statusbar.phone.HnStatusBarIconAvoidCapsuleAnimController", cl),
+            "setCapsuleArea",
+            6,
+        ).apply { own = capsuleAvoidHooker }
+        val avoidTwo = TrioHooks.sigArity(
+            Refl.cls("com.android.systemui.statusbar.phone.HnKeyguardStatusIconAvoidController", cl),
+            "setCapsuleArea",
+            6,
+        ).apply { own = capsuleAvoidHooker }
+        n += TrioHooks.hookGen(
+            module,
+            "honorduo-capsule-area-6",
+            arrayOf(rowCapsuleSig),
+            arrayOf(avoidOne, avoidTwo, rowCapsuleSig),
+        ) { chain ->
             val result = chain.proceed()
             val self = chain.thisObject
             if (self is ViewGroup) {

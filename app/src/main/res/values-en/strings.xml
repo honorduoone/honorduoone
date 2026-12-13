@@ -564,7 +564,7 @@
     <string name="welcome_once">Close once</string>
 
     <string name="changelog_title">What\'s new</string>
-    <string name="changelog_summary">Changes since the published 1.1.21. Restart the scope to apply them.</string>
+    <string name="changelog_summary">Changes since the published 1.1.22. Restart the scope to apply them.</string>
     <string name="changelog_restart">Restart scope</string>
     <string name="changelog_later">Don\'t show again</string>
 
@@ -577,10 +577,13 @@
     <string name="diag_copy">Copy all</string>
     <string name="diag_copy_summary">Write the whole report to the clipboard so it can be pasted into a chat.</string>
     <string name="diag_copy_done">Diagnostics copied to clipboard</string>
-    <string name="diag_export">Export as text</string>
-    <string name="diag_export_summary">Save a .txt file to attach to a report.</string>
-    <string name="diag_export_done">Diagnostics exported</string>
-    <string name="diag_export_failed">Export failed</string>
+    <string name="diag_export">Export log bundle</string>
+    <string name="diag_export_summary">Zips diagnostics, module log and a logcat snippet; you pick where it goes.</string>
+    <string name="diag_export_done">Saved %1$s to the folder you picked</string>
+    <string name="diag_export_failed">Export failed: no write permission or the folder is not writable</string>
+    <string name="diag_share_title">Share log bundle</string>
+    <string name="diag_share_summary">Builds the zip and opens the system share sheet.</string>
+    <string name="diag_share_failed">Share failed: the bundle could not be created</string>
     <string name="diag_refresh">Reload</string>
     <string name="diag_refresh_summary">Re-read the snapshot written by the SystemUI process and current state.</string>
     <string name="diag_section_device">Device &amp; system</string>

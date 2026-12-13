@@ -55,8 +55,23 @@ internal object SignalIconHook {
         }
 
         // Classic MagicOS/EMUI signal utility (HwSignalUtil).
+        //
+        // 两代 ROM 上 `HwSignalUtil#setIconForView` 都是 3 参数
+        // (HwImageView, int, boolean)；2 参数版本在名字极像的 `HnSignalUtils` 上
+        // （已由上面的 honorduo-signal-new 覆盖）。先按老签名试，再按 3 参数试。
         val hw = Refl.cls("com.android.systemui.utils.HwSignalUtil", cl)
-        n += TrioHooks.hook(module, TrioHooks.methodNamed(hw, "setIconForView", 2), "honorduo-signal-classic") { chain ->
+        // 两代这条路径的签名集合相同（2 参数只在 HnSignalUtils 上），所以两代给同一组；
+        // 判定只决定日志里「先试过」的清单。
+        val classicSigs = arrayOf(
+            TrioHooks.sigArity(hw, "setIconForView", 2),
+            TrioHooks.sigArity(hw, "setIconForView", 3),
+        )
+        n += TrioHooks.hookGen(
+            module,
+            "honorduo-signal-classic",
+            classicSigs,
+            classicSigs,
+        ) { chain ->
             val result = chain.proceed()
             noteIcon(chain.getArg(0) as? View, chain.getArg(1))
             result
